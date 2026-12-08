@@ -2,50 +2,94 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>PortWatch - Print Report</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PortWatch - Findings report</title>
   <style>
-    body { font-family: Arial, sans-serif; margin: 20px; }
-    h1, h2 { color: #14385c; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th, td { border: 1px solid #333; padding: 6px; font-size: 12px; }
-    th { background: #f0f0f0; }
-    .sev-high { color: #d00; font-weight: bold; }
-    .sev-medium { color: #b60; font-weight: bold; }
-    .sev-low { color: #060; }
+    :root { --ink: #0f172a; --muted: #64748b; --line: #cbd5e1; --brand: #006994; }
+    * { box-sizing: border-box; }
+    body { font-family: "Segoe UI", Arial, sans-serif; margin: 0; padding: 32px 40px; color: var(--ink); font-size: 12px; }
+    header { display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 3px solid var(--brand); padding-bottom: 12px; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .mark { width: 30px; height: 30px; border-radius: 8px; background: var(--brand); }
+    h1 { font-size: 19px; margin: 0; }
+    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--brand); margin: 22px 0 8px; }
+    .meta { color: var(--muted); font-size: 11px; text-align: right; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #475569; }
+    tr:nth-child(even) td { background: #fbfdff; }
+    .mono { font-family: Consolas, monospace; }
+    .sev-high { color: #b91c1c; font-weight: 700; }
+    .sev-medium { color: #92400e; font-weight: 700; }
+    .sev-low { color: #047857; font-weight: 700; }
+    .btn { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 8px 14px; font-size: 12px; cursor: pointer; }
+    footer { margin-top: 26px; color: var(--muted); font-size: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
     @media print {
+      body { padding: 0; }
       .no-print { display: none; }
+      thead { display: table-header-group; }
+      tr { page-break-inside: avoid; }
     }
   </style>
 </head>
 <body>
-  <button class="no-print" onclick="window.print()">Print</button>
-  <h1>PortWatch - Findings Report</h1>
-  <p>Generated: {{ now }}</p>
+  <header>
+    <div class="brand">
+      <div class="mark"></div>
+      <div>
+        <h1>PortWatch - Findings report</h1>
+        <div style="color:var(--muted);font-size:11px">Authorized network monitoring</div>
+      </div>
+    </div>
+    <div class="meta">
+      <div>Generated {{ now }}</div>
+      <div>{{ devices|length }} device(s) · {{ findings|length }} finding(s)</div>
+    </div>
+  </header>
+
+  <button class="btn no-print" onclick="window.print()">Print this page</button>
+
   <h2>Devices</h2>
   <table>
     <thead><tr><th>IP</th><th>Hostname</th><th>Location</th><th>Criticality</th></tr></thead>
     <tbody>
       {% for d in devices %}
-      <tr><td>{{ d.ip_address }}</td><td>{{ d.hostname }}</td><td>{{ d.location }}</td><td>{{ d.criticality }}</td></tr>
+      <tr>
+        <td class="mono">{{ d.ip_address }}</td>
+        <td>{{ d.hostname or '-' }}</td>
+        <td>{{ d.location or '-' }}</td>
+        <td>{{ d.criticality }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4">No devices registered.</td></tr>
       {% endfor %}
     </tbody>
   </table>
+
   <h2>Findings</h2>
   <table>
-    <thead><tr><th>IP</th><th>Port/Proto</th><th>Severity</th><th>Verdict</th><th>Reason</th><th>Occurrences</th><th>Status</th></tr></thead>
+    <thead>
+      <tr><th>IP</th><th>Port/Proto</th><th>Severity</th><th>Verdict</th><th>Reason</th><th>Occurrences</th><th>Status</th></tr>
+    </thead>
     <tbody>
       {% for f in findings %}
       <tr>
-        <td>{{ f.ip_address }}</td>
-        <td>{{ f.port }}/{{ f.protocol }}</td>
-        <td class="sev-{{ f.severity }}">{{ f.severity }}</td>
+        <td class="mono">{{ f.ip_address }}</td>
+        <td class="mono">{{ f.port }}/{{ f.protocol }}</td>
+        <td class="sev-{{ f.severity }}">{{ f.severity|upper }}</td>
         <td>{{ f.verdict }}</td>
         <td>{{ f.reason }}</td>
         <td>{{ f.occurrence_count }}</td>
         <td>{{ f.status }}</td>
       </tr>
+      {% else %}
+      <tr><td colspan="7">No findings recorded.</td></tr>
       {% endfor %}
     </tbody>
   </table>
+
+  <footer>
+    Severity is derived from a service risk table and allowlist conformance. No numeric exposure score for a device is produced (design decision D-21).
+  </footer>
 </body>
 </html>

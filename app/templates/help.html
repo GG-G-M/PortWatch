@@ -1,0 +1,422 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}Help and glossary - PortWatch{% endblock %}
+{% block page_title %}Help and glossary{% endblock %}
+{% block page_sub %}What PortWatch does, in the order you use it{% endblock %}
+
+{% block content %}
+<div class="pw-page-head">
+  <div>
+    <h1>How PortWatch works</h1>
+    <p>PortWatch answers one question: <strong>is what is listening on this network allowed to be listening?</strong>
+       It wraps a port scan in an authorization gate and an allowlist, then keeps every result as history.</p>
+  </div>
+</div>
+
+<nav class="pw-card" aria-label="On this page">
+  <div class="pw-card-body">
+    <div class="pw-index">
+      <a href="#journey">Journey vs pipeline</a>
+      <a href="#flow">How it all flows</a>
+      <a href="#workflow">The five pages</a>
+      <a href="#gate">The gate</a>
+      <a href="#severity">Severity</a>
+      <a href="#troubleshoot">Nothing found?</a>
+      <a href="#glossary">Glossary</a>
+      <a href="#roles">Roles</a>
+      <a href="#questions">Questions</a>
+    </div>
+  </div>
+</nav>
+
+<div class="pw-card" id="tour-start">
+  <div class="pw-card-head">
+    <div>
+      <h2>Take the guided tour <span class="pw-chip pw-chip-info">live demo</span></h2>
+      <p>A real walkthrough: it opens the actual pages, dims the screen, and points at the exact control to use.
+         It never clicks, scans or changes anything.</p>
+    </div>
+    <div class="pw-spacer"></div>
+    <button class="pw-btn" type="button" data-tour-start>{{ icon('play') }}Start the tour</button>
+  </div>
+  <div class="pw-card-body">
+    <ol class="pw-tour-legend">
+      <li><b>Discover</b>who is on the network</li>
+      <li><b>Devices</b>register and authorize</li>
+      <li><b>Approved ports</b>say what should be open</li>
+      <li><b>Scans</b>run it for real</li>
+      <li><b>Findings</b>triage what is wrong</li>
+    </ol>
+  </div>
+</div>
+
+<div class="pw-card" id="journey">
+  <div class="pw-card-head">
+    <div>
+      <h2>Two orders, on purpose</h2>
+      <p>The pages you click and the stages the system runs are deliberately not the same sequence.
+         You follow the pages to do the job; the system runs the stages in the only order that is safe and possible.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <div class="pw-split">
+      <div class="pw-mini">
+        <h3>What you click &mdash; the operator journey</h3>
+        <ol>
+          <li>Discover</li>
+          <li>Devices</li>
+          <li>Approved ports</li>
+          <li>Scans</li>
+          <li>Findings</li>
+        </ol>
+        <p>Ordered for a person: each page does one job, so nothing is buried inside a single form.</p>
+      </div>
+      <div class="pw-mini">
+        <h3>What runs &mdash; the system pipeline</h3>
+        <ol>
+          <li>Authorize</li>
+          <li>Scan</li>
+          <li>Parse</li>
+          <li>Compare</li>
+          <li>Rate</li>
+          <li>Store</li>
+          <li>Report</li>
+        </ol>
+        <p>Ordered by safety and data dependency: you cannot compare before parsing, and you must not scan before authorizing.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="pw-card" id="flow">
+  <div class="pw-card-head">
+    <div>
+      <h2>How it all flows</h2>
+      <p>Every scan walks these seven stages in this order. The &ldquo;why&rdquo; is the reason a stage cannot be skipped or moved.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <ol class="pw-flow">
+      <li>
+        <div class="pw-flow-head"><strong>Authorize the scope</strong><span class="pw-chip pw-chip-info">safety</span></div>
+        <p class="pw-flow-body">The target must be private, inside the watched <span class="mono">/24</span>, registered,
+           and covered by a live authorization. The gate checks every address <em>before</em> a packet is sent.</p>
+        <p class="pw-flow-why"><b>Why it must be first:</b> scanning a host you have not been authorized to scan is
+           unauthorized access. Checking first turns a mistake into a refusal and a log line, not a probe.</p>
+        <a class="pw-flow-link" href="{{ url_for('devices_bp.devices') }}">See it on Devices {{ icon('chevron') }}</a>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>Run the scan</strong><span class="pw-chip">read-only</span></div>
+        <p class="pw-flow-body">Nmap runs a TCP connect scan with service and version detection against the approved hosts.
+           <span class="mono">-Pn</span> keeps a host that blocks ping from being silently skipped.</p>
+        <p class="pw-flow-why"><b>Why read-only:</b> PortWatch reports exposure; it does not exploit anything. A scan
+           changes nothing on the target.</p>
+        <a class="pw-flow-link" href="{{ url_for('scans_bp.scans') }}">See it on Scans {{ icon('chevron') }}</a>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>Parse the XML</strong></div>
+        <p class="pw-flow-body">Hosts, ports and services are read structurally with <span class="mono">xml.etree</span>.</p>
+        <p class="pw-flow-why"><b>Why structured:</b> screen-scraping text breaks the moment a version string changes;
+           the XML fields are exact, so two scans compare like for like.</p>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>Compare with the allowlist</strong></div>
+        <p class="pw-flow-body">Each host + port + protocol is marked <em>approved</em>, <em>approved-but-risky</em> or
+           <em>unapproved</em>.</p>
+        <p class="pw-flow-why"><b>Why the allowlist:</b> the real question is not &ldquo;is it open?&rdquo; but
+           &ldquo;should it be open?&rdquo;. Only a per-device list of expected ports can answer that.</p>
+        <a class="pw-flow-link" href="{{ url_for('allowlist_bp.allowlist') }}">See it on Approved ports {{ icon('chevron') }}</a>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>Rate and flag</strong></div>
+        <p class="pw-flow-body">High, Medium or Low from the service risk table; an unknown service is High. Every
+           finding carries a plain-language reason.</p>
+        <p class="pw-flow-why"><b>Why a reason:</b> a severity nobody can explain is a severity nobody acts on. A
+           risky-but-approved service such as Telnet still flags.</p>
+        <a class="pw-flow-link" href="{{ url_for('findings_bp.findings') }}">See it on Findings {{ icon('chevron') }}</a>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>Store the history</strong></div>
+        <p class="pw-flow-body">First and last seen, occurrence count, and a baseline diff against the previous scan.</p>
+        <p class="pw-flow-why"><b>Why history:</b> change is the signal. A port that appeared this week matters more than
+           one that has always been there.</p>
+        <a class="pw-flow-link" href="{{ url_for('dashboard_bp.dashboard') }}">See the trend on Dashboard {{ icon('chevron') }}</a>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>Report and alert</strong></div>
+        <p class="pw-flow-body">CSV export and a print-friendly report; a dashboard banner and an optional email when a
+           finding meets the alert threshold.</p>
+        <p class="pw-flow-why"><b>Why both:</b> the report is the evidence, the alert is the prompt. Email is opt-in; the
+           banner always works.</p>
+        <a class="pw-flow-link" href="{{ url_for('reports_bp.reports') }}">See it on Reports {{ icon('chevron') }}</a>
+      </li>
+    </ol>
+    <p class="pw-small pw-muted" style="margin:16px 0 0">
+      Then it loops: a saved scan re-runs on its interval, and the next diff is what produces &ldquo;new listener&rdquo; findings.</p>
+  </div>
+</div>
+
+<div class="pw-card" id="workflow">
+  <div class="pw-card-head"><div><h2>The five-step workflow</h2><p>The pages you click, left to right; each opens its page.</p></div></div>
+  <div class="pw-card-body">
+    <ol class="pw-steps">
+      <li><a href="{{ url_for('scans_bp.discover') }}"><strong>Discover</strong></a> &mdash; find the devices actually on the network (ARP, then TCP, then Nmap).</li>
+      <li><a href="{{ url_for('devices_bp.devices') }}"><strong>Devices</strong></a> &mdash; register a host and give it a live <em>authorization</em>. Nothing is scanned without one.</li>
+      <li><a href="{{ url_for('allowlist_bp.allowlist') }}"><strong>Approved ports</strong></a> &mdash; list the ports each device is <em>supposed</em> to expose.</li>
+      <li><a href="{{ url_for('scans_bp.scans') }}"><strong>Scans</strong></a> &mdash; pick an authorized target, a port preset and an engine, then run it.</li>
+      <li><a href="{{ url_for('findings_bp.findings') }}"><strong>Findings</strong></a> &mdash; anything open that is not approved becomes a finding. Acknowledge or close it.</li>
+    </ol>
+  </div>
+</div>
+
+<div class="pw-card" id="gate">
+  <div class="pw-card-head">
+    <div>
+      <h2>The gate, stage by stage</h2>
+      <p>Every target passes these checks in this order before a scan starts. The first failure refuses the address and is logged.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <div class="pw-table-wrap">
+      <table class="pw-table is-compact">
+        <thead><tr><th>#</th><th>Refused when</th><th>Why it matters</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pw-code">7</span></td><td>the address is blank</td><td>There is nothing to check or scan.</td></tr>
+          <tr><td><span class="pw-code">5</span></td><td>it is not a real IP address</td><td>Bad input can never become a target.</td></tr>
+          <tr><td><span class="pw-code">4</span></td><td>it is not a private (RFC 1918) address</td><td>PortWatch never scans the internet.</td></tr>
+          <tr><td><span class="pw-code">3</span></td><td>it is private but outside the watched ranges</td><td>Scope is explicit, not &ldquo;anywhere local&rdquo;.</td></tr>
+          <tr><td><span class="pw-code">9</span></td><td>it is on the denylist</td><td>&ldquo;Never scan&rdquo; overrides registration and approval.</td></tr>
+          <tr><td><span class="pw-code">2</span></td><td>it is not in the device inventory</td><td>You cannot scan what you have not registered.</td></tr>
+          <tr><td><span class="pw-code">1</span></td><td>it has no live authorization</td><td>Consent is the whole point of the tool.</td></tr>
+          <tr><td><span class="pw-code">8</span></td><td>its authorization has expired</td><td>Approval is a window, not a one-time yes.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="pw-small pw-muted" style="margin:12px 0 0">
+      A refusal is recorded twice: on <a href="{{ url_for('scans_bp.scans') }}">Scans</a> as the scan's reason,
+      and in the audit log as a gate refusal.</p>
+  </div>
+</div>
+
+<div class="pw-card" id="severity">
+  <div class="pw-card-head">
+    <div>
+      <h2>How a finding gets its severity</h2>
+      <p>Two questions decide it: is the port allowed, and how risky is the service behind it?</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <div class="pw-split">
+      <div class="pw-mini">
+        <h3>Allowlist verdict</h3>
+        <ul>
+          <li><strong>Approved</strong> &mdash; on the allowlist and not a risky service.</li>
+          <li><strong>Approved-but-risky</strong> &mdash; on the allowlist, but a risky service such as Telnet, RDP,
+              VNC or a database. Still flags.</li>
+          <li><strong>Unapproved</strong> &mdash; not on the allowlist. Always a finding.</li>
+        </ul>
+      </div>
+      <div class="pw-mini">
+        <h3>Severity band</h3>
+        <ul>
+          <li><strong>High</strong> &mdash; base risk 8 or more, or an unknown service.</li>
+          <li><strong>Medium</strong> &mdash; base risk 4 to 7.</li>
+          <li><strong>Low</strong> &mdash; below 4.</li>
+        </ul>
+      </div>
+    </div>
+    <p class="pw-small pw-muted" style="margin:12px 0 0">
+      The numbers come from the service risk table. An Administrator can change one on the
+      <a href="{{ url_for('users_bp.risk_table') }}">Risk table</a> page and the next scan uses it, with no code change.
+      There is no numeric exposure score for a device anywhere in PortWatch.
+      The <a href="{{ url_for('port_reference_bp.port_reference') }}">Port reference</a> explains what each
+      service actually does and why it carries that score.</p>
+  </div>
+</div>
+
+<div class="pw-card" id="troubleshoot">
+  <div class="pw-card-head">
+    <div>
+      <h2>&ldquo;I can't see the other devices&rdquo;</h2>
+      <p>A scan that finds only this PC and the router is almost never a scanner problem. Work down this list.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <ol class="pw-flow">
+      <li>
+        <div class="pw-flow-head"><strong>Client / AP isolation is on</strong><span class="pw-chip pw-chip-info">most common</span></div>
+        <p class="pw-flow-body">The router is letting clients reach the internet but not each other. On the router it is
+           under <em>Wireless &rarr; Advanced</em> and is called <strong>AP Isolation</strong>, <strong>Wireless
+           Isolation</strong> or <strong>Client Isolation</strong>. Turn it off, then scan again.</p>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>You are on a phone hotspot</strong></div>
+        <p class="pw-flow-body">A phone acting as a hotspot keeps its clients apart by design, so only the phone itself
+           answers. Expect to see the phone and nothing else. Use a normal router or a switch for a full demo.</p>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>Different SSIDs or VLANs</strong></div>
+        <p class="pw-flow-body">A guest network, an &ldquo;IoT&rdquo; SSID or a separate 5 GHz SSID is often isolated
+           from the main LAN. Put the scanning PC and the target on the <em>same</em> SSID.</p>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>A VPN or virtual adapter owns the route</strong></div>
+        <p class="pw-flow-body">If a VPN client, Hyper-V, VirtualBox, WSL or Tailscale is active, the scan runs on that
+           virtual network, which has no real devices. Disconnect it and scan again. The discovery page warns when the
+           active adapter looks virtual.</p>
+      </li>
+      <li>
+        <div class="pw-flow-head"><strong>The device is simply off, asleep or on another network</strong></div>
+        <p class="pw-flow-body">A host that is powered down, asleep, or on a different subnet cannot answer. Confirm it is
+           on and on the same network. The scan page now separates <em>unreachable</em> hosts from hosts that
+           <em>answered but had no open ports</em>.</p>
+      </li>
+    </ol>
+    <p class="pw-small pw-muted" style="margin:16px 0 0">
+      On the <a href="{{ url_for('scans_bp.discover') }}">Discover</a> page PortWatch builds this list for your actual
+      adapter, subnet, gateway and Wi-Fi SSID, so the advice matches the network you are on.</p>
+  </div>
+</div>
+
+<div class="pw-card" id="glossary">
+  <div class="pw-card-head"><div><h2>Glossary</h2><p>The words PortWatch uses on screen. Linked words open the page they describe.</p></div></div>
+  <div class="pw-card-body">
+    <dl class="pw-glossary">
+      <dt id="device">Device</dt>
+      <dd>A host on the network, identified by IP address. It must be registered on
+          <a href="{{ url_for('devices_bp.devices') }}">Devices</a> before it can be scanned.</dd>
+
+      <dt id="authorization">Authorization</dt>
+      <dd>The written permission to scan a device, with who approved it and an expiry date. The <strong>gate</strong>
+          checks it before a single packet is sent. Revoking it blocks scanning immediately. Managed on
+          <a href="{{ url_for('devices_bp.devices') }}">Devices</a>.</dd>
+
+      <dt id="gate-term">Authorization gate</dt>
+      <dd>The safety check in front of the scanner. An address is refused with a code if it is empty, invalid,
+          public, out of scope, unregistered, unauthorized, expired, or on the
+          <a href="#denylist">denylist</a>.</dd>
+
+      <dt id="allowlist">Approved ports / allowlist</dt>
+      <dd>The ports a device is expected to expose. A port that is open but not approved becomes a finding.
+          (The pages say "Approved ports"; the database and the paper call it the allowlist &mdash; same thing.)
+          Edit it on <a href="{{ url_for('allowlist_bp.allowlist') }}">Approved ports</a>.</dd>
+
+      <dt id="conformance">Conformance</dt>
+      <dd>Whether an open port matches the allowlist. Approved, approved-but-risky, or unapproved.</dd>
+
+      <dt id="finding">Finding</dt>
+      <dd>A problem worth a look: an unexpected port, a risky-but-approved service, a new listener, or a
+          version change. Re-seeing the same one increases its occurrence count instead of duplicating it.
+          Review them on <a href="{{ url_for('findings_bp.findings') }}">Findings</a>.</dd>
+
+      <dt id="severity-term">Severity</dt>
+      <dd>High, Medium or Low, derived from the service risk table plus whether the port is approved.
+          There is no numeric exposure score for a device anywhere in PortWatch.
+          <a href="{{ url_for('findings_bp.findings', severity='high') }}">See high-severity findings</a>.</dd>
+
+      <dt id="verdict">Verdict</dt>
+      <dd>Approved or unapproved. Findings are only created for problems, so a finding is always unapproved.</dd>
+
+      <dt id="triage">Triage</dt>
+      <dd>Acknowledge (seen, still open) or Close (dealt with, with a note). Triage happens on
+          <a href="{{ url_for('findings_bp.findings') }}">Findings</a>. It is for Administrators and
+          Lab Technicians / Security Analysts; Viewers can read but not change.</dd>
+
+      <dt id="preset">Preset</dt>
+      <dd>A named port selection: Quick, Web, Common, Nmap top 1000, or Full (all 65535, slow). Chosen when you
+          start a scan on <a href="{{ url_for('scans_bp.scans') }}">Scans</a>.</dd>
+
+      <dt id="engine">Engine</dt>
+      <dd>What does the scan. <strong>Nmap</strong> adds service and version detection. The <strong>built-in</strong>
+          TCP connect scanner needs nothing installed and still works offline. Pick one on
+          <a href="{{ url_for('scans_bp.scans') }}">Scans</a>.</dd>
+
+      <dt id="criticality">Criticality</dt>
+      <dd>A label (1&ndash;3) for how important a device is. It is recorded for reporting; it does not change severity.</dd>
+
+      <dt id="subnet">Subnet</dt>
+      <dd>The range of addresses PortWatch watches, shown in the top bar as a <span class="mono">/24</span> chip
+          (for example <span class="mono">192.168.1.0/24</span>). PortWatch is built for <strong>one</strong> local
+          /24 network and does not probe outside it.</dd>
+
+      <dt id="denylist">Denylist</dt>
+      <dd>Addresses that must never be scanned. The gate refuses them even if they are registered and authorized.
+          Managed on <a href="{{ url_for('devices_bp.devices') }}">Devices</a>.</dd>
+
+      <dt id="saved-scan">Saved scan</dt>
+      <dd>A scan that re-runs on an interval (for example every 60 minutes) while PortWatch is running. See
+          <a href="{{ url_for('scans_bp.scans') }}">Scans</a>.</dd>
+
+      <dt id="risk-table">Risk table</dt>
+      <dd>Maps a service or port to a base severity. Administrators can override an entry on the
+          <a href="{{ url_for('users_bp.risk_table') }}">Risk table</a> page; the change applies to the next scan.</dd>
+
+      <dt id="alert-threshold">Alert threshold</dt>
+      <dd>The one severity level that raises the dashboard banner (and an email, when configured). Set with
+          <span class="mono">PORTWATCH_ALERT_SEVERITY</span>; <span class="mono">off</span> disables it. The banner
+          always works; email is a silent no-op until SMTP settings and a recipient are set.</dd>
+
+      <dt id="report">Report</dt>
+      <dd>A CSV export or a print-friendly page summarising findings and their evidence. Start on
+          <a href="{{ url_for('reports_bp.reports') }}">Reports</a>.</dd>
+
+      <dt id="audit-log">Audit log</dt>
+      <dd>A record of every action: sign-ins, scans, gate refusals, allowlist and risk changes, user changes.
+          Administrators read it; nothing in it can be edited from the app.</dd>
+
+      <dt id="progress">Progress phase</dt>
+      <dd>A scan moves through <span class="mono">starting &rarr; authorizing &rarr; scanning &rarr; completed</span>
+          (or <span class="mono">cancelled</span> / <span class="mono">failed</span>). The scan page polls this live,
+          so a long scan is never a blank screen.</dd>
+
+      <dt id="baseline-diff">Baseline diff</dt>
+      <dd>What changed since the previous completed scan: hosts and ports that are new or gone. It sits beside the
+          findings and is separate from them.</dd>
+
+      <dt id="cancellation">Cancellation</dt>
+      <dd>Stopping a running scan. Results already found are kept, and the scan is marked
+          <span class="mono">cancelled</span> / <span class="mono">failed</span> with a note.</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="pw-grid pw-grid-2">
+  <div class="pw-card" id="roles">
+    <div class="pw-card-head"><div><h2>Roles</h2></div></div>
+    <div class="pw-card-body">
+      <div class="pw-meta-list">
+        <div class="pw-meta-row"><span class="k">Administrator</span><span class="v">Everything: devices, allowlist, denylist, users, the risk table and the audit log</span></div>
+        <div class="pw-meta-row"><span class="k">Lab Technician / Security Analyst</span><span class="v">Discover, scan, and triage findings</span></div>
+        <div class="pw-meta-row"><span class="k">Viewer</span><span class="v">Read-only; cannot start a scan or send probes</span></div>
+      </div>
+      <p class="pw-small pw-muted" style="margin:10px 0 0">Only an Administrator can approve a port from a finding,
+        or change devices, the allowlist, the denylist, users, the risk table or the audit log. Accounts are created by
+        an Administrator under <a href="{{ url_for('users_bp.users') }}">Users</a>; there is no public registration.</p>
+    </div>
+  </div>
+
+  <div class="pw-card" id="questions">
+    <div class="pw-card-head"><div><h2>Common questions</h2></div></div>
+    <div class="pw-card-body">
+      <p class="pw-small"><strong>Why was my scan refused?</strong><br>
+        The device is not registered, has no live authorization, is public, or is on the denylist. The scan page
+        lists the exact gate code. Start at <a href="{{ url_for('devices_bp.devices') }}">Devices</a>.</p>
+      <p class="pw-small"><strong>Why did discovery find only the router?</strong><br>
+        The router is isolating wireless clients. <a href="#troubleshoot">Work down the checklist above</a>.</p>
+      <p class="pw-small"><strong>Why didn't the alert email send?</strong><br>
+        Email is opt-in. The dashboard banner always works; email stays silent until SMTP settings and a recipient
+        are configured, and a scan never fails because mail did.</p>
+      <p class="pw-small"><strong>Why did my scan cancel or fail?</strong><br>
+        You cancelled it, every target was refused by the gate, or the app restarted mid-scan. The scan page shows
+        the phase and the reason.</p>
+      <p class="pw-small"><strong>Why does the risk table change severity?</strong><br>
+        Severity is looked up from the service risk table when the scan runs. An Administrator's override applies
+        to the next scan, with no code change.</p>
+      <p class="pw-small" style="margin:0"><strong>Nmap or built-in?</strong><br>
+        {{ 'Nmap is detected on this machine and is used automatically.' if nmap else 'Nmap is not detected; the built-in TCP scanner is used and everything still works.' }}</p>
+    </div>
+  </div>
+</div>
+{% endblock %}
+

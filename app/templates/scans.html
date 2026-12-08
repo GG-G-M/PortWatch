@@ -1,26 +1,196 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, status_chip, empty %}
+
+{% block title %}Scans - PortWatch{% endblock %}
+{% block page_title %}Scans{% endblock %}
+{% block page_sub %}Run a scan and read the stored results{% endblock %}
+
 {% block content %}
-<h1>Scans</h1>
-{% if session.get('role_name') in ['Administrator', 'Lab Technician / Security Analyst'] %}
-<div class="card">
-  <h2>Trigger Scan</h2>
-  <form method="post" action="{{ url_for('scans_bp.trigger_scan') }}" class="inline-form">
-    <select name="ip_address" required>
-      {% for d in devices %}<option value="{{ d.ip_address }}">{{ d.ip_address }} {{ d.hostname or '' }}</option>{% endfor %}
-    </select>
-    <button type="submit" class="btn">Run Gate Check</button>
-  </form>
-  <p class="hint">Gate is enforced. Only authorized private targets pass.</p>
+<div class="pw-page-head">
+  <div>
+    <h1>Scan a target</h1>
+    <p>The authorization gate runs before the scanner starts. A device that is not registered and authorized is rejected with a code and the rejection is logged.</p>
+  </div>
+  <div class="pw-spacer"></div>
+  <a class="pw-btn pw-btn-ghost" href="{{ url_for('scans_bp.discover') }}">{{ icon('radar') }}Discover first</a>
+</div>
+
+{% if can_scan %}
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>New scan</h2>
+      <p>{{ 'Nmap with service detection' if nmap else 'Built-in TCP connect scanner (Nmap not installed)' }}</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <form method="post" action="{{ url_for('scans_bp.trigger_scan') }}" id="scan-form">
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="target">Target</label>
+          <input id="target" name="target" class="pw-input mono" placeholder="192.168.1.10 or 192.168.1.0/24" maxlength="500">
+          <span class="pw-hint">Single address, comma-separated list, or a subnet. Only authorized devices inside a subnet are scanned. One /24 ({{ host_limit }} hosts) per run.</span>
+        </div>
+        <div class="pw-field">
+          <label for="scope">Scope</label>
+          <select id="scope" name="scope" class="pw-select">
+            <option value="target">Use the target field</option>
+            <option value="all">All registered devices</option>
+          </select>
+          <span class="pw-hint">{{ devices|length }} device(s) registered on this instance.</span>
+        </div>
+      </div>
+
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="port_spec">Ports</label>
+          <select id="port_spec" name="port_spec" class="pw-select">
+            {% for value, label in presets %}
+            <option value="{{ value }}" {{ 'disabled' if value == 'top1000' and not nmap }}>{{ label }}{{ ' - needs Nmap' if value == 'top1000' and not nmap }}</option>
+            {% endfor %}
+            <option value="custom">Custom range</option>
+          </select>
+        </div>
+        <div class="pw-field">
+          <label for="custom_ports">Custom ports</label>
+          <input id="custom_ports" name="custom_ports" class="pw-input mono" placeholder="22,80,443 or 1-1024" maxlength="500">
+          <span class="pw-hint">Used only when Ports is set to Custom range.</span>
+        </div>
+      </div>
+
+      <div class="pw-field" style="max-width:320px">
+        <label for="engine">Engine</label>
+        <select id="engine" name="engine" class="pw-select">
+          <option value="auto">Auto ({{ 'Nmap' if nmap else 'built-in' }})</option>
+          <option value="builtin">Built-in TCP scanner</option>
+          {% if nmap %}<option value="nmap">Nmap</option>{% endif %}
+        </select>
+      </div>
+
+      <button class="pw-btn" type="submit" id="scan-btn">{{ icon('play') }}<span id="scan-label">Run scan</span></button>
+    </form>
+  </div>
+</div>
+{% else %}
+<div class="pw-alert pw-alert-info" style="margin-bottom:18px">
+  {{ icon('info') }}
+  <div><strong>Read-only role.</strong> Your account can view scans and findings but not start one. Ask an administrator or a lab technician account.</div>
 </div>
 {% endif %}
-<div class="card">
-  <table>
-    <thead><tr><th>ID</th><th>Status</th><th>Requested By</th><th>Nmap Args</th><th>Started</th><th>Finished</th></tr></thead>
-    <tbody>
-      {% for s in scans %}
-      <tr><td>{{ s.id }}</td><td>{{ s.status }}</td><td>{{ s.username }}</td><td>{{ s.nmap_args }}</td><td>{{ s.started_at }}</td><td>{{ s.finished_at }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+
+{% if can_scan %}
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Saved scans <span class="pw-chip pw-chip-info">runs on a schedule</span></h2>
+      <p>Re-run a target automatically while PortWatch is open. Each run uses the same gate and rules as a manual scan.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <form method="post" action="{{ url_for('scans_bp.add_schedule') }}" class="pw-inline-form">
+      <div class="pw-field" style="min-width:200px">
+        <label for="sched_target">Target</label>
+        <input id="sched_target" name="target" class="pw-input mono" placeholder="192.168.1.0/24" required maxlength="500">
+      </div>
+      <div class="pw-field">
+        <label for="sched_ports">Ports</label>
+        <select id="sched_ports" name="port_spec" class="pw-select">
+          {% for value, label in presets %}
+          <option value="{{ value }}" {{ 'disabled' if value == 'top1000' and not nmap }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="pw-field">
+        <label for="sched_interval">Every</label>
+        <select id="sched_interval" name="interval_minutes" class="pw-select">
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="60" selected>1 hour</option>
+          <option value="360">6 hours</option>
+          <option value="1440">1 day</option>
+        </select>
+      </div>
+      <button class="pw-btn" type="submit">{{ icon('plus') }}Save scan</button>
+    </form>
+  </div>
+
+  {% if schedules %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead><tr><th>Target</th><th>Ports</th><th>Every</th><th>State</th><th>Last run</th><th class="pw-right">Actions</th></tr></thead>
+      <tbody>
+        {% for sc in schedules %}
+        <tr>
+          <td class="mono">{{ sc.target }}</td>
+          <td class="muted">{{ sc.port_spec }}</td>
+          <td class="muted">{{ sc.interval_minutes }} min</td>
+          <td>{% if sc.enabled %}<span class="pw-chip pw-chip-approved">Active</span>{% else %}<span class="pw-chip pw-chip-closed">Paused</span>{% endif %}</td>
+          <td class="muted nowrap">{{ (sc.last_run or '-')[:16]|replace('T', ' ') }}</td>
+          <td>
+            <div class="pw-btn-row" style="justify-content:flex-end">
+              <form method="post" action="{{ url_for('scans_bp.toggle_schedule', schedule_id=sc.id) }}">
+                <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit">{{ 'Pause' if sc.enabled else 'Resume' }}</button>
+              </form>
+              <form method="post" action="{{ url_for('scans_bp.delete_schedule', schedule_id=sc.id) }}">
+                <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit">{{ icon('trash') }}</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
 </div>
+{% endif %}
+
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Scan history</h2>
+      <p>Most recent 100 runs</p>
+    </div>
+  </div>
+  {% if scans %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead>
+        <tr><th>Run</th><th>Status</th><th>Requested by</th><th>Engine / ports</th><th class="num">Hosts found</th><th class="num">Open ports</th><th>Started</th><th class="pw-right"></th></tr>
+      </thead>
+      <tbody>
+        {% for s in scans %}
+        <tr>
+          <td><a class="strong" href="{{ url_for('scans_bp.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a></td>
+          <td>{{ status_chip(s.status) }}</td>
+          <td class="muted">{{ s.username or 'system' }}</td>
+          <td class="muted pw-small">{{ s.label or '-' }}</td>
+          <td class="num">{{ s.hosts_found }}</td>
+          <td class="num">{{ s.open_ports }}</td>
+          <td class="muted nowrap">{{ s.started_at or '-' }}</td>
+          <td class="pw-right"><a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.scan_detail', scan_id=s.id) }}">Open</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty('activity', 'No scans yet', 'Pick a target above and run the first one. Results and findings are stored per scan.') }}
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var form = document.getElementById('scan-form');
+    if (!form) return;
+    form.addEventListener('submit', function () {
+      var btn = document.getElementById('scan-btn');
+      var label = document.getElementById('scan-label');
+      if (btn) btn.disabled = true;
+      if (label) label.textContent = 'Starting...';
+    });
+  })();
+</script>
 {% endblock %}

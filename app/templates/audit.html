@@ -1,14 +1,54 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, empty %}
+
+{% block title %}Audit log - PortWatch{% endblock %}
+{% block page_title %}Audit log{% endblock %}
+{% block page_sub %}Who did what, and when{% endblock %}
+
 {% block content %}
-<h1>Audit Log</h1>
-<div class="card">
-  <table>
-    <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target IP</th><th>Details</th></tr></thead>
-    <tbody>
-      {% for l in logs %}
-      <tr><td>{{ l.ts }}</td><td>{{ l.username }}</td><td>{{ l.action }}</td><td>{{ l.target_ip }}</td><td>{{ l.details_json }}</td></tr>
+<div class="pw-page-head">
+  <div>
+    <h1>Audit log</h1>
+    <p>Scan requests, gate rejections, authorization changes and finding triage are all recorded here with the acting account.</p>
+  </div>
+</div>
+
+<div class="pw-alert pw-alert-info" style="margin-bottom:18px">
+  {{ icon('info') }}
+  <div>The audit log is append-only: entries are written as actions happen and are never edited. Sign-ins, failed sign-ins and throttle events appear here too.</div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div class="pw-filters">
+      <a class="pw-filter {{ 'is-active' if not action }}" href="{{ url_for('audit_bp.audit') }}">All actions</a>
+      {% for name in actions %}
+      <a class="pw-filter {{ 'is-active' if action == name }}" href="{{ url_for('audit_bp.audit', action=name) }}">{{ name }}</a>
       {% endfor %}
-    </tbody>
-  </table>
+    </div>
+  </div>
+
+  {% if logs %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+      <tbody>
+        {% for log in logs %}
+        <tr>
+          <td class="muted nowrap">{{ log.ts }}</td>
+          <td class="strong">{{ log.username or 'system' }}</td>
+          <td><span class="pw-chip pw-chip-mono">{{ log.action }}</span></td>
+          <td class="mono">{{ log.target_ip or '-' }}</td>
+          <td class="muted pw-small pw-truncate" title="{{ log.details }}">
+            {% for key, value in log.details.items() %}{{ key }}={{ value }}{% if not loop.last %}, {% endif %}{% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty('clipboard', 'Nothing logged for this filter', 'Run a scan or change an authorization and it will appear here.') }}
+  {% endif %}
 </div>
 {% endblock %}

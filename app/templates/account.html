@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}Account - PortWatch{% endblock %}
+{% block page_title %}Account{% endblock %}
+{% block page_sub %}Your sign-in details{% endblock %}
+
+{% block content %}
+{% if session.get('must_change') %}
+<div class="pw-alert pw-alert-warning">
+  {{ icon('lock') }}
+  <div><strong>You must set a new password before using PortWatch.</strong>
+    Choose one below to continue.</div>
+</div>
+{% endif %}
+
+<div class="pw-page-head">
+  <div>
+    <h1>Your account</h1>
+    <p>Signed in as <strong>{{ user.username }}</strong> ({{ user.role_name }}).</p>
+  </div>
+</div>
+
+<div class="pw-card" style="max-width:560px">
+  <div class="pw-card-head"><div><h2>Change password</h2><p>Use at least 8 characters</p></div></div>
+  <div class="pw-card-body">
+    <form method="post" action="{{ url_for('auth_bp.change_password') }}">
+      <div class="pw-field">
+        <label for="current_password">Current password</label>
+        <input id="current_password" name="current_password" type="password" class="pw-input" autocomplete="current-password" required>
+      </div>
+      <div class="pw-field">
+        <label for="new_password">New password</label>
+        <input id="new_password" name="new_password" type="password" class="pw-input" minlength="8" autocomplete="new-password" required>
+      </div>
+      <div class="pw-field">
+        <label for="confirm_password">Confirm new password</label>
+        <input id="confirm_password" name="confirm_password" type="password" class="pw-input" minlength="8" autocomplete="new-password" required>
+      </div>
+      <button class="pw-btn" type="submit">{{ icon('lock') }}Update password</button>
+    </form>
+    <p class="pw-small pw-muted" style="margin:14px 0 0">
+      The first-run account is created by the seed script. If you are still using its default password,
+      change it now &mdash; that is the one thing a panel will ask about.
+    </p>
+  </div>
+</div>
+{% endblock %}

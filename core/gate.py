@@ -16,6 +16,7 @@ GATE_REJECTIONS = {
     6: "DISALLOWED_PROTOCOL",
     7: "EMPTY_TARGET",
     8: "EXPIRED_AUTHORIZATION",
+    9: "DENYLISTED",
 }
 
 class GateError(Exception):
@@ -53,10 +54,11 @@ def _log_rejection(ip: str, code: int, reason: str, details: Dict[str, Any]):
         pass
 
 
-def authorize_target(ip_str: str, db_path: str = None, auth_db_path: str = None) -> Tuple[bool, Dict[str, Any]]:
-    db_path = db_path or os.path.join(Config.INSTANCE_DIR, "devices.json")
-    auth_db_path = auth_db_path or os.path.join(Config.INSTANCE_DIR, "authorizations.json")
+def validate_target(ip_str: str):
+    """The four checks that do not need a database: empty, valid, private, in scope.
 
+    Returns the parsed ip_address object. Raises GateError otherwise.
+    """
     if ip_str is None or str(ip_str).strip() == "":
         _log_rejection("", 7, GATE_REJECTIONS[7], {})
         raise GateError(7, GATE_REJECTIONS[7], {})
@@ -84,6 +86,87 @@ def authorize_target(ip_str: str, db_path: str = None, auth_db_path: str = None)
     if not allowed:
         _log_rejection(ip_str, 3, GATE_REJECTIONS[3], {"prefixes": Config.SCAN_PREFIXES})
         raise GateError(3, GATE_REJECTIONS[3], {"prefixes": Config.SCAN_PREFIXES})
+
+    return ip_obj
+
+
+def _authorization_expiry_ok(expires) -> bool:
+    if not expires:
+        return True
+    try:
+        exp = datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            exp = datetime.fromisoformat(str(expires))
+        except ValueError:
+            return True
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return exp >= datetime.now(timezone.utc)
+
+
+def authorize_target_db(ip_str: str, db_path: str = None) -> Tuple[bool, Dict[str, Any]]:
+    """Gate check against the SQLite store the web app actually uses.
+
+    Same eight rejection codes as authorize_target(), but devices and
+    authorizations come from the portwatch.db tables instead of JSON files.
+    """
+    from core.db import DB
+
+    ip_obj = validate_target(ip_str)
+    ip_str = str(ip_obj)
+
+    db = DB(db_path)
+    conn = db.connect()
+    try:
+        # A denylisted address is refused even if it is registered and authorized.
+        denied = conn.execute(
+            "SELECT reason FROM denylist WHERE ip_address = ?", (ip_str,)
+        ).fetchone()
+        if denied is not None:
+            _log_rejection(ip_str, 9, GATE_REJECTIONS[9], {"reason": denied["reason"]})
+            raise GateError(9, GATE_REJECTIONS[9], {"reason": denied["reason"]})
+
+        device = conn.execute(
+            "SELECT id, ip_address, hostname FROM devices WHERE ip_address = ?", (ip_str,)
+        ).fetchone()
+        if device is None:
+            _log_rejection(ip_str, 2, GATE_REJECTIONS[2], {})
+            raise GateError(2, GATE_REJECTIONS[2], {})
+
+        cur = conn.execute(
+            "SELECT authorized_by, reason, expires_at, revoked FROM authorizations "
+            "WHERE device_id = ? AND revoked = 0 ORDER BY id DESC",
+            (device["id"],),
+        )
+        auths = cur.fetchall()
+        if not auths:
+            _log_rejection(ip_str, 1, GATE_REJECTIONS[1], {})
+            raise GateError(1, GATE_REJECTIONS[1], {})
+
+        valid = [a for a in auths if _authorization_expiry_ok(a["expires_at"])]
+        if not valid:
+            _log_rejection(ip_str, 8, GATE_REJECTIONS[8],
+                           {"expires_at": auths[0]["expires_at"]})
+            raise GateError(8, GATE_REJECTIONS[8], {"expires_at": auths[0]["expires_at"]})
+
+        return True, {
+            "ip": ip_str,
+            "device_id": device["id"],
+            "hostname": device["hostname"],
+            "authorized_by": valid[0]["authorized_by"],
+            "expires_at": valid[0]["expires_at"],
+        }
+    finally:
+        conn.close()
+
+
+def authorize_target(ip_str: str, db_path: str = None, auth_db_path: str = None) -> Tuple[bool, Dict[str, Any]]:
+    db_path = db_path or os.path.join(Config.INSTANCE_DIR, "devices.json")
+    auth_db_path = auth_db_path or os.path.join(Config.INSTANCE_DIR, "authorizations.json")
+
+    ip_obj = validate_target(ip_str)
+    ip_str = str(ip_obj)
 
     devices = _load_json(db_path, {})
     device_map = devices if isinstance(devices, dict) and "devices" not in devices else devices.get("devices", {})

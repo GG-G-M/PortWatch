@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, empty %}
+
+{% block title %}Discover - PortWatch{% endblock %}
+{% block page_title %}Discover{% endblock %}
+{% block page_sub %}Find the devices that are actually on this network{% endblock %}
+
+{% block content %}
+<div class="pw-page-head">
+  <div>
+    <h1>Who is on the network?</h1>
+    <p>PortWatch uses ARP first, then TCP probes, then Nmap. ARP still finds a phone that ignores ping, because every device on the same segment must answer ARP to receive traffic at all.</p>
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Discovery range</h2>
+      <p>Default is this machine's own /24. One subnet at a time.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    {% if can_scan %}
+    <form method="post" id="discover-form">
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="network">Network</label>
+          <input id="network" name="network" class="pw-input mono" value="{{ network_input or info.subnet }}" placeholder="192.168.1.0/24" maxlength="500">
+          <span class="pw-hint">Detected from the {{ info.adapter or 'active' }} adapter at {{ info.ip }}.</span>
+        </div>
+        <div class="pw-field">
+          <label>What will be checked</label>
+          <div class="pw-meta-list">
+            <div class="pw-meta-row"><span class="k">ARP sweep</span><span class="v">always</span></div>
+            <div class="pw-meta-row"><span class="k">TCP probes</span><span class="v">always</span></div>
+            <div class="pw-meta-row"><span class="k">Nmap ping</span><span class="v">{{ 'available' if nmap else 'not installed' }}</span></div>
+          </div>
+        </div>
+      </div>
+      <button class="pw-btn" type="submit" id="discover-btn">{{ icon('radar') }}<span id="discover-label">Run discovery</span></button>
+      <span class="pw-hint" style="margin-left:10px">A /24 takes about 5-15 seconds.</span>
+    </form>
+    {% else %}
+    <div class="pw-alert pw-alert-info" style="margin:0">
+      {{ icon('info') }}
+      <div><strong>Read-only role.</strong> Your account can see discovery results but
+      cannot send live probes. Ask an administrator or a lab technician account to run
+      a sweep.</div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% if result %}
+  {% if not result.ok %}
+    <div class="pw-alert pw-alert-danger" style="margin-top:18px">{{ result.error }}</div>
+  {% else %}
+    <div class="pw-stats" style="margin-top:18px">
+      <div class="pw-stat">
+        <div class="pw-stat-top"><span class="pw-stat-label">Hosts found</span><span class="pw-stat-icon">{{ icon('server') }}</span></div>
+        <div class="pw-stat-value">{{ result.hosts|length }}</div>
+        <div class="pw-stat-foot">on {{ result.network }}</div>
+      </div>
+      <div class="pw-stat">
+        <div class="pw-stat-top"><span class="pw-stat-label">By ARP</span><span class="pw-stat-icon">{{ icon('wifi') }}</span></div>
+        <div class="pw-stat-value">{{ result.arp_count }}</div>
+        <div class="pw-stat-foot">devices on this segment</div>
+      </div>
+      <div class="pw-stat">
+        <div class="pw-stat-top"><span class="pw-stat-label">By TCP</span><span class="pw-stat-icon">{{ icon('activity') }}</span></div>
+        <div class="pw-stat-value">{{ result.tcp_count }}</div>
+        <div class="pw-stat-foot">answered on a common port</div>
+      </div>
+      <div class="pw-stat">
+        <div class="pw-stat-top"><span class="pw-stat-label">Duration</span><span class="pw-stat-icon">{{ icon('target') }}</span></div>
+        <div class="pw-stat-value">{{ result.duration }}<span style="font-size:15px;color:var(--pw-text-muted)">s</span></div>
+        <div class="pw-stat-foot">{{ result.engines|join(', ')|upper }}</div>
+      </div>
+    </div>
+
+    {% for warning in result.warnings %}
+      {% if warning.level == 'warning' %}
+      <div class="pw-banner">
+        <div class="pw-banner-icon">{{ icon('alert') }}</div>
+        <div>
+          <h3>{{ warning.title }}</h3>
+          <p>{{ warning.body }}</p>
+          {% if warning.hints %}
+          <ul>{% for hint in warning.hints %}<li>{{ hint }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="pw-alert pw-alert-info" style="margin-bottom:18px">
+        {{ icon('info') }}
+        <div><strong>{{ warning.title }}</strong> {{ warning.body }}</div>
+      </div>
+      {% endif %}
+    {% endfor %}
+
+    <div class="pw-card">
+      <div class="pw-card-head">
+        <div>
+          <h2>Network checklist for this scan</h2>
+          <p>Built from the adapter, subnet, gateway and Wi-Fi name this machine reported, so you can confirm the scan
+             looked in the right place. It is what to check when &ldquo;I can't see the other devices&rdquo;.</p>
+        </div>
+      </div>
+      <div class="pw-card-body">
+        <ul class="pw-plain-list">
+          {% for check in (result.checklist.checks if result.checklist else []) %}
+          <li>
+            {% if check.level == 'warning' %}<span class="pw-chip pw-chip-high">check</span>
+            {% elif check.level == 'tip' %}<span class="pw-chip pw-chip-info">tip</span>
+            {% else %}<span class="pw-chip">info</span>{% endif %}
+            {{ check.text }}
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="pw-small pw-muted" style="margin:12px 0 0">
+          More detail, including how to turn off AP / client isolation, is on the
+          <a href="{{ url_for('dashboard_bp.help_page') }}#troubleshoot">Troubleshooting guide</a>.
+        </p>
+      </div>
+    </div>
+
+    <div class="pw-card">
+      <div class="pw-card-head">
+        <div>
+          <h2>Discovered hosts</h2>
+          <p>Register a host to make it scannable, then authorize it to pass the gate.</p>
+        </div>
+      </div>
+
+      {% if result.hosts %}
+      <div class="pw-table-wrap">
+        <table class="pw-table">
+          <thead>
+            <tr><th>Address</th><th>Hostname</th><th>MAC</th><th>Found by</th><th>Port hints</th><th>Status</th><th class="pw-right">Action</th></tr>
+          </thead>
+          <tbody>
+            {% for host in result.hosts %}
+            <tr>
+              <td>
+                <div class="pw-device">
+                  <span class="pw-device-ip">{{ host.ip }}
+                    {% if host.is_self %}<span class="pw-chip pw-chip-info" style="margin-left:6px">this PC</span>{% endif %}
+                    {% if host.is_gateway %}<span class="pw-chip" style="margin-left:6px">router</span>{% endif %}
+                  </span>
+                  {% if host.reason %}<span class="pw-device-host">reason: {{ host.reason }}</span>{% endif %}
+                </div>
+              </td>
+              <td class="muted">{{ host.hostname or '-' }}</td>
+              <td class="mono muted">{{ host.mac or '-' }}</td>
+              <td>
+                {% for method in host.methods %}<span class="pw-chip pw-chip-mono">{{ method }}</span> {% endfor %}
+              </td>
+              <td class="mono muted">{{ host.open_ports|join(', ') if host.open_ports else '-' }}</td>
+              <td>
+                {% if host.authorized %}
+                  <span class="pw-chip pw-chip-approved">Authorized</span>
+                {% elif host.registered %}
+                  <span class="pw-chip pw-chip-medium">Registered</span>
+                {% else %}
+                  <span class="pw-chip pw-chip-closed">Unknown</span>
+                {% endif %}
+              </td>
+              <td class="pw-right">
+                {% if not host.registered %}
+                  {% if session.get('role_name') == 'Administrator' %}
+                  <form method="post" action="{{ url_for('scans_bp.register_discovered') }}" class="pw-btn-row" style="justify-content:flex-end">
+                    <input type="hidden" name="ip_address" value="{{ host.ip }}">
+                    <input type="hidden" name="mac_address" value="{{ host.mac }}">
+                    <input type="hidden" name="hostname" value="{{ host.hostname }}">
+                    <input type="hidden" name="authorize" value="1">
+                    <button class="pw-btn pw-btn-sm" type="submit">Register + authorize</button>
+                  </form>
+                  {% else %}
+                  <span class="pw-small pw-muted">Ask an administrator to register it</span>
+                  {% endif %}
+                {% elif not host.authorized %}
+                  {% if session.get('role_name') == 'Administrator' %}
+                  <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('devices_bp.devices') }}">Authorize</a>
+                  {% else %}
+                  <span class="pw-small pw-muted">Awaiting authorization</span>
+                  {% endif %}
+                {% elif can_scan %}
+                  <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.scans') }}">Scan</a>
+                {% else %}
+                  <span class="pw-chip pw-chip-approved">Authorized</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ empty('inbox', 'Nothing answered', 'No host replied to ARP, TCP or ICMP on this range. Check the network value above, then read the network checklist - on a home router or a phone hotspot this usually means client isolation.') }}
+      {% endif %}
+    </div>
+  {% endif %}
+{% else %}
+  <div class="pw-grid pw-grid-3" style="margin-top:18px">
+    <div class="pw-card">
+      <div class="pw-card-body">
+        <div class="pw-stat-icon" style="margin-bottom:12px">{{ icon('wifi') }}</div>
+        <h3>1. ARP sweep</h3>
+        <p class="pw-small pw-muted" style="margin:6px 0 0">Every address in the range gets one empty datagram. The operating system must resolve each one at layer 2, so the reply lands in the ARP table even when the device ignores ping and blocks every port.</p>
+      </div>
+    </div>
+    <div class="pw-card">
+      <div class="pw-card-body">
+        <div class="pw-stat-icon" style="margin-bottom:12px">{{ icon('activity') }}</div>
+        <h3>2. TCP probes</h3>
+        <p class="pw-small pw-muted" style="margin:6px 0 0">Hosts that are routed, or that live behind a firewall which drops ARP replies, still show up if they answer a handshake on 80, 443, 22, 445 or the iPhone lockdown port.</p>
+      </div>
+    </div>
+    <div class="pw-card">
+      <div class="pw-card-body">
+        <div class="pw-stat-icon" style="margin-bottom:12px">{{ icon('target') }}</div>
+        <h3>3. Nmap ping</h3>
+        <p class="pw-small pw-muted" style="margin:6px 0 0">When Nmap (and Npcap on Windows) is installed, PortWatch also runs a proper ping sweep and records the reason each host was considered up.</p>
+      </div>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var form = document.getElementById('discover-form');
+    if (!form) return;
+    form.addEventListener('submit', function () {
+      var btn = document.getElementById('discover-btn');
+      var label = document.getElementById('discover-label');
+      if (btn) btn.disabled = true;
+      if (label) label.textContent = 'Scanning...';
+    });
+  })();
+</script>
+{% endblock %}

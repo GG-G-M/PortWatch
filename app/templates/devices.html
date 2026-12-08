@@ -1,25 +1,191 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, auth_chip, empty %}
+
+{% block title %}Devices - PortWatch{% endblock %}
+{% block page_title %}Devices{% endblock %}
+{% block page_sub %}Every address PortWatch is allowed to touch{% endblock %}
+
 {% block content %}
-<h1>Devices</h1>
-{% if session.get('role_name') == 'Administrator' %}
-<div class="card">
-  <h2>Add Device</h2>
-  <form method="post" action="{{ url_for('devices_bp.add_device') }}" class="inline-form">
-    <input type="text" name="ip_address" placeholder="192.168.1.10" required>
-    <input type="text" name="hostname" placeholder="hostname">
-    <input type="text" name="location" placeholder="location">
-    <button type="submit" class="btn">Add</button>
-  </form>
+<div class="pw-page-head">
+  <div>
+    <h1>Device inventory</h1>
+    <p>A device must be registered here <strong>and</strong> hold a live authorization before the gate will let a scan through. Revoking an authorization blocks scanning immediately.</p>
+  </div>
+</div>
+
+{% if can_manage %}
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div><h2>Add a device</h2><p>Register it and optionally authorize it in the same step</p></div>
+  </div>
+  <div class="pw-card-body">
+    <form method="post" action="{{ url_for('devices_bp.add_device') }}">
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="ip_address">IP address</label>
+          <input id="ip_address" name="ip_address" class="pw-input mono" placeholder="192.168.1.10" required>
+        </div>
+        <div class="pw-field">
+          <label for="hostname">Hostname <span class="pw-hint">optional</span></label>
+          <input id="hostname" name="hostname" class="pw-input" placeholder="LAB-PC-02" maxlength="500">
+        </div>
+      </div>
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="location">Location</label>
+          <input id="location" name="location" class="pw-input" placeholder="Lab 1 / row B" maxlength="500">
+        </div>
+        <div class="pw-field">
+          <label for="criticality">Criticality</label>
+          <select id="criticality" name="criticality" class="pw-select">
+            <option value="1">1 - low</option>
+            <option value="2">2 - medium</option>
+            <option value="3">3 - high</option>
+          </select>
+        </div>
+      </div>
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="asset_tag">Asset tag <span class="pw-hint">optional</span></label>
+          <input id="asset_tag" name="asset_tag" class="pw-input mono" placeholder="IT-0042" maxlength="500">
+        </div>
+        <div class="pw-field">
+          <label for="owner">Owner <span class="pw-hint">optional</span></label>
+          <input id="owner" name="owner" class="pw-input" placeholder="Lab supervisor" maxlength="500">
+        </div>
+      </div>
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="mac_address">MAC address <span class="pw-hint">optional</span></label>
+          <input id="mac_address" name="mac_address" class="pw-input mono" placeholder="aa:bb:cc:dd:ee:ff" maxlength="500">
+        </div>
+        <div class="pw-field">
+          <label for="days">Authorization length</label>
+          <input id="days" name="days" type="number" min="0" value="30" class="pw-input">
+          <span class="pw-hint">Days. 0 means no expiry.</span>
+        </div>
+      </div>
+      <div class="pw-field">
+        <label for="reason">Authorization reason</label>
+        <input id="reason" name="reason" class="pw-input" placeholder="Lab workstation approved for monitoring" maxlength="500">
+      </div>
+      <label class="pw-check">
+        <input type="checkbox" name="authorize" value="1" checked>
+        <span>Authorize this device for scanning now</span>
+      </label>
+      <button class="pw-btn" type="submit">{{ icon('plus') }}Add device</button>
+    </form>
+  </div>
 </div>
 {% endif %}
-<div class="card">
-  <table>
-    <thead><tr><th>ID</th><th>IP</th><th>Hostname</th><th>Location</th><th>Criticality</th><th>Authorized</th></tr></thead>
-    <tbody>
-      {% for d in devices %}
-      <tr><td>{{ d.id }}</td><td>{{ d.ip_address }}</td><td>{{ d.hostname }}</td><td>{{ d.location }}</td><td>{{ d.criticality }}</td><td>{{ d.is_authorized }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div><h2>Registered devices</h2><p>{{ devices|length }} device(s)</p></div>
+    <div class="pw-spacer"></div>
+    <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.discover') }}">{{ icon('radar') }}Find more</a>
+  </div>
+
+  {% if devices %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead>
+        <tr><th>Device</th><th>Location</th><th>Criticality</th><th>Gate</th><th class="num">Allowlist</th><th class="num">Open findings</th><th class="pw-right">Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for d in devices %}
+        <tr>
+          <td>
+            <div class="pw-device">
+              <a class="pw-device-ip" href="{{ url_for('devices_bp.host_detail', device_id=d.id) }}">{{ d.ip_address }}</a>
+              <span class="pw-device-host">{{ d.hostname or 'no hostname' }}{% if d.mac_address %} · {{ d.mac_address }}{% endif %}</span>
+              {% if d.asset_tag or d.owner %}<span class="pw-device-host">{{ d.asset_tag or 'no tag' }}{% if d.owner %} · {{ d.owner }}{% endif %}</span>{% endif %}
+            </div>
+          </td>
+          <td class="muted">{{ d.location or '-' }}</td>
+          <td><span class="pw-chip pw-chip-mono">{{ d.criticality }}</span></td>
+          <td>{{ auth_chip(d.auth_state) }}{% if d.expires_at and d.auth_state == 'authorized' %}<div class="pw-small muted">until {{ d.expires_at[:10] }}</div>{% endif %}</td>
+          <td class="num">{{ d.allowlist_count }}</td>
+          <td class="num">{{ d.open_findings }}</td>
+          <td>
+            <div class="pw-btn-row" style="justify-content:flex-end">
+              <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.scans') }}">Scan</a>
+              {% if can_manage %}
+                {% if d.auth_state == 'authorized' %}
+                <form method="post" action="{{ url_for('devices_bp.revoke_device', device_id=d.id) }}">
+                  <button class="pw-btn pw-btn-danger pw-btn-sm" type="submit">Revoke</button>
+                </form>
+                {% else %}
+                <form method="post" action="{{ url_for('devices_bp.authorize_device', device_id=d.id) }}">
+                  <input type="hidden" name="days" value="30">
+                  <button class="pw-btn pw-btn-sm" type="submit">Authorize</button>
+                </form>
+                {% endif %}
+                <form method="post" action="{{ url_for('devices_bp.delete_device', device_id=d.id) }}"
+                      onsubmit="return confirm('Remove {{ d.ip_address }} with its authorizations, allowlist and findings?');">
+                  <button class="pw-btn pw-btn-danger pw-btn-sm" type="submit" title="Remove">{{ icon('trash') }}</button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty('server', 'No devices registered', 'Add one above, or run discovery to find what is on the network and register it in one click.') }}
+  {% endif %}
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Denylist <span class="pw-chip pw-chip-high">never scan</span></h2>
+      <p>Addresses the organization has said must never be touched. The gate refuses a denylisted address even if it is registered and authorized.</p>
+    </div>
+  </div>
+
+  {% if can_manage %}
+  <div class="pw-card-body">
+    <form method="post" action="{{ url_for('devices_bp.add_denylist') }}" class="pw-inline-form">
+      <div class="pw-field" style="min-width:180px">
+        <label for="deny_ip">Address</label>
+        <input id="deny_ip" name="ip_address" class="pw-input mono" placeholder="192.168.1.1" required>
+      </div>
+      <div class="pw-field" style="min-width:260px">
+        <label for="deny_reason">Reason</label>
+        <input id="deny_reason" name="reason" class="pw-input" placeholder="Router / management interface - do not scan" maxlength="500">
+      </div>
+      <button class="pw-btn pw-btn-danger" type="submit">{{ icon('lock') }}Add to denylist</button>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if denylist %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead><tr><th>Address</th><th>Reason</th><th>Added by</th><th class="pw-right"></th></tr></thead>
+      <tbody>
+        {% for e in denylist %}
+        <tr>
+          <td class="mono strong">{{ e.ip_address }}</td>
+          <td class="muted">{{ e.reason or '-' }}</td>
+          <td class="muted">{{ e.created_by or '-' }}</td>
+          <td class="pw-right">
+            {% if can_manage %}
+            <form method="post" action="{{ url_for('devices_bp.delete_denylist', entry_id=e.id) }}">
+              <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit">Remove</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="pw-card-body"><p class="pw-small pw-muted" style="margin:0">No addresses are denylisted.</p></div>
+  {% endif %}
 </div>
 {% endblock %}

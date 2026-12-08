@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}{{ code }} - PortWatch{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block page_sub %}PortWatch{% endblock %}
+
+{% block content %}
+<div class="pw-card">
+  <div class="pw-card-body" style="text-align:center;padding:48px 24px">
+    <div class="pw-stat-icon is-medium" style="margin:0 auto 14px">{{ icon('alert') }}</div>
+    <h2 style="margin:0 0 6px">{{ code }} &mdash; {{ title }}</h2>
+    <p class="pw-muted" style="max-width:560px;margin:0 auto 20px">{{ message }}</p>
+    <div class="pw-btn-row" style="justify-content:center">
+      <a class="pw-btn" href="{{ url_for('dashboard_bp.dashboard') }}">Back to dashboard</a>
+      <a class="pw-btn pw-btn-ghost" href="{{ url_for('dashboard_bp.help_page') }}">Open the guide</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

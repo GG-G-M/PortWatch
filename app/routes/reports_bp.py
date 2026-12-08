@@ -1,10 +1,12 @@
-from flask import Blueprint, render_template, send_file
+import csv
+import io
+import json
+from datetime import datetime
+
+from flask import Blueprint, render_template, send_file, flash, redirect, url_for, session
 from app.auth import login_required, role_required, get_current_user
 from core.db import DB
 from config import Config
-from app.reports import export_findings_csv
-import os
-from datetime import datetime
 
 reports_bp = Blueprint('reports_bp', __name__)
 
@@ -13,7 +15,17 @@ reports_bp = Blueprint('reports_bp', __name__)
 @login_required
 def reports():
     user = get_current_user()
-    return render_template('reports.html', user=user)
+    db = DB(Config.DATABASE)
+    conn = db.connect()
+    try:
+        counts = {
+            'devices': conn.execute("SELECT COUNT(*) AS c FROM devices").fetchone()['c'],
+            'scans': conn.execute("SELECT COUNT(*) AS c FROM scans").fetchone()['c'],
+            'findings': conn.execute("SELECT COUNT(*) AS c FROM findings").fetchone()['c'],
+        }
+    finally:
+        conn.close()
+    return render_template('reports.html', user=user, counts=counts)
 
 
 @reports_bp.route('/reports/findings.csv')
@@ -27,9 +39,18 @@ def findings_csv():
         findings = [dict(r) for r in cur.fetchall()]
     finally:
         conn.close()
-    out_path = os.path.join(Config.INSTANCE_DIR, 'findings_export.csv')
-    export_findings_csv(findings, out_path)
-    return send_file(out_path, as_attachment=True, download_name='PortWatch_findings.csv')
+
+    fieldnames = ["id", "ip_address", "port", "protocol", "severity", "verdict",
+                  "finding_type", "reason", "status", "occurrence_count",
+                  "first_seen_at", "last_seen_at"]
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction='ignore')
+    writer.writeheader()
+    for item in findings:
+        writer.writerow({k: item.get(k, '') for k in fieldnames})
+    data = io.BytesIO(buffer.getvalue().encode('utf-8'))
+    return send_file(data, mimetype='text/csv', as_attachment=True,
+                     download_name='PortWatch_findings.csv')
 
 
 @reports_bp.route('/reports/print')
@@ -45,4 +66,5 @@ def print_report():
     finally:
         conn.close()
     user = get_current_user()
-    return render_template('report_print.html', findings=findings, devices=devices, user=user, now=datetime.now().strftime('%Y-%m-%d %H:%M'))
+    return render_template('report_print.html', findings=findings, devices=devices,
+                           user=user, now=datetime.now().strftime('%Y-%m-%d %H:%M'))

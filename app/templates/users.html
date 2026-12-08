@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, empty %}
+
+{% block title %}Users - PortWatch{% endblock %}
+{% block page_title %}Users{% endblock %}
+{% block page_sub %}Accounts and roles for this instance{% endblock %}
+
+{% block content %}
+<div class="pw-page-head">
+  <div>
+    <h1>User management</h1>
+    <p>PortWatch ships three roles. Create an account per person so the audit log records who did what.
+       The last active Administrator cannot be removed, deactivated or demoted.</p>
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head"><div><h2>Add a user</h2><p>Choose the smallest role that fits</p></div></div>
+  <div class="pw-card-body">
+    <form method="post" action="{{ url_for('users_bp.add_user') }}" class="pw-inline-form">
+      <div class="pw-field"><label for="username">Username</label>
+        <input id="username" name="username" class="pw-input" placeholder="jdelacruz" required maxlength="500"></div>
+      <div class="pw-field"><label for="password">Temp password</label>
+        <input id="password" name="password" type="password" class="pw-input" minlength="8" required></div>
+      <div class="pw-field"><label for="role_id">Role</label>
+        <select id="role_id" name="role_id" class="pw-select">
+          {% for r in roles %}<option value="{{ r.id }}">{{ r.name }}</option>{% endfor %}
+        </select></div>
+      <button class="pw-btn" type="submit">{{ icon('plus') }}Create user</button>
+    </form>
+    <p class="pw-hint" style="margin-top:8px">Passwords must be at least 8 characters. A new account (and any admin reset) must set its own password at first sign-in.</p>
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head"><div><h2>Accounts</h2><p>{{ users|length }} account(s)</p></div></div>
+  {% if users %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Created</th><th class="pw-right">Actions</th></tr></thead>
+      <tbody>
+        {% for u in users %}
+        <tr>
+          <td class="strong">{{ u.username }}{% if u.id == session.get('user_id') %} <span class="pw-chip pw-chip-info">you</span>{% endif %}</td>
+          <td>
+            <form method="post" action="{{ url_for('users_bp.change_role', user_id=u.id) }}" class="pw-inline-tight">
+              <select name="role_id" class="pw-select pw-select-sm">
+                {% for r in roles %}<option value="{{ r.id }}" {{ 'selected' if r.name == u.role_name }}>{{ r.name }}</option>{% endfor %}
+              </select>
+              <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit">Set</button>
+            </form>
+          </td>
+          <td>
+            {% if u.active %}<span class="pw-chip pw-chip-approved">Active</span>
+            {% else %}<span class="pw-chip pw-chip-closed">Disabled</span>{% endif %}
+            {% if u.must_change_password %}<span class="pw-chip pw-chip-medium">must change pw</span>{% endif %}
+          </td>
+          <td class="muted nowrap">{{ (u.created_at or '')[:10] }}</td>
+          <td>
+            <div class="pw-btn-row" style="justify-content:flex-end">
+              <form method="post" action="{{ url_for('users_bp.toggle_user', user_id=u.id) }}">
+                <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit"
+                        {{ 'disabled' if u.id == session.get('user_id') }}>
+                  {{ 'Disable' if u.active else 'Enable' }}
+                </button>
+              </form>
+              <form method="post" action="{{ url_for('users_bp.reset_password', user_id=u.id) }}" class="pw-inline-tight">
+                <input name="password" type="password" class="pw-input pw-input-tiny" placeholder="new password" minlength="8">
+                <button class="pw-btn pw-btn-sm" type="submit">Reset</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty('user', 'No users yet', 'Seed the database to create the first administrator.') }}
+  {% endif %}
+</div>
+{% endblock %}

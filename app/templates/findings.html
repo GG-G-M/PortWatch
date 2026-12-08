@@ -1,28 +1,420 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, severity_chip, verdict_chip, status_chip, empty, pager %}
+
+{% block title %}Findings - PortWatch{% endblock %}
+{% block page_title %}Findings{% endblock %}
+{% block page_sub %}Open ports that are not on an allowlist, or that are risky{% endblock %}
+
 {% block content %}
-<h1>Findings</h1>
-<div class="card">
-  <table>
-    <thead><tr><th>IP</th><th>Port/Proto</th><th>Severity</th><th>Verdict</th><th>Reason</th><th>Occurrences</th><th>Status</th><th>Actions</th></tr></thead>
-    <tbody>
-      {% for f in findings %}
-      <tr>
-        <td>{{ f.ip_address }}</td>
-        <td>{{ f.port }}/{{ f.protocol }}</td>
-        <td class="sev-{{ f.severity }}">{{ f.severity }}</td>
-        <td>{{ f.verdict }}</td>
-        <td>{{ f.reason }}</td>
-        <td>{{ f.occurrence_count }}</td>
-        <td>{{ f.status }}</td>
-        <td>
-          {% if session.get('role_name') in ['Administrator', 'Lab Technician / Security Analyst'] and f.status == 'open' %}
-          <form method="post" action="{{ url_for('findings_bp.ack_finding') }}" style="display:inline"><input type="hidden" name="finding_id" value="{{ f.id }}"><button class="btn small">Acknowledge</button></form>
-          <form method="post" action="{{ url_for('findings_bp.close_finding') }}" style="display:inline"><input type="text" name="note" placeholder="note" style="width:80px"><input type="hidden" name="finding_id" value="{{ f.id }}"><button class="btn small">Close</button></form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="pw-page-head">
+  <div>
+    <h1>Findings</h1>
+    <p>Click any row to open it. Each finding carries a severity band and a verdict; re-seeing the same port bumps
+       its occurrence counter instead of creating a duplicate row.</p>
+  </div>
+  <div class="pw-spacer"></div>
+  <div class="pw-btn-row">
+    <a class="pw-chip pw-chip-open" href="{{ url_for('findings_bp.findings', status='open') }}">{{ totals.open }} open</a>
+    <a class="pw-chip pw-chip-acknowledged" href="{{ url_for('findings_bp.findings', status='acknowledged') }}">{{ totals.acknowledged }} acknowledged</a>
+    <a class="pw-chip pw-chip-closed" href="{{ url_for('findings_bp.findings', status='closed') }}">{{ totals.closed }} closed</a>
+  </div>
 </div>
+
+<div class="pw-card">
+  <div class="pw-card-head pw-card-head-wrap">
+    <form class="pw-filterbar" method="get" action="{{ url_for('findings_bp.findings') }}">
+      <div class="pw-field pw-field-inline">
+        <label for="flt-sev">Severity</label>
+        <select id="flt-sev" name="severity" class="pw-select pw-select-sm" data-autosubmit>
+          <option value="">All severities</option>
+          <option value="high" {{ 'selected' if severity == 'high' }}>High</option>
+          <option value="medium" {{ 'selected' if severity == 'medium' }}>Medium</option>
+          <option value="low" {{ 'selected' if severity == 'low' }}>Low</option>
+        </select>
+      </div>
+      <div class="pw-field pw-field-inline">
+        <label for="flt-status">Status</label>
+        <select id="flt-status" name="status" class="pw-select pw-select-sm" data-autosubmit>
+          <option value="">Any status</option>
+          <option value="open" {{ 'selected' if status == 'open' }}>Open</option>
+          <option value="acknowledged" {{ 'selected' if status == 'acknowledged' }}>Acknowledged</option>
+          <option value="closed" {{ 'selected' if status == 'closed' }}>Closed</option>
+        </select>
+      </div>
+      <div class="pw-field pw-field-inline">
+        <label for="flt-device">Device</label>
+        <select id="flt-device" name="device" class="pw-select pw-select-sm" data-autosubmit>
+          <option value="">All devices</option>
+          {% for d in devices %}
+          <option value="{{ d.id }}" {{ 'selected' if device_id == d.id }}>{{ d.ip_address }}{% if d.hostname %} · {{ d.hostname }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="pw-field pw-field-inline">
+        <label for="flt-per">Rows</label>
+        <select id="flt-per" name="per_page" class="pw-select pw-select-sm" data-autosubmit>
+          {% for n in per_page_options %}
+          <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <noscript><button class="pw-btn pw-btn-sm" type="submit">Apply</button></noscript>
+      {% if severity or status or device_id %}
+      <a class="pw-filter-clear" href="{{ url_for('findings_bp.findings') }}">{{ icon('x') }}Clear</a>
+      {% endif %}
+    </form>
+    <div class="pw-spacer"></div>
+    <span class="pw-small pw-muted nowrap">{{ page_info.total }} match{{ '' if page_info.total == 1 else 'es' }}</span>
+  </div>
+
+  {% if findings %}
+  <div class="pw-table-wrap">
+    <table class="pw-table pw-table-rows">
+      <thead>
+        <tr>
+          <th>Device</th><th>Port</th><th>Severity</th><th>Verdict</th>
+          <th class="pw-col-reason">Reason</th><th>Status</th><th class="pw-right">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in findings %}
+        <tr class="pw-row-link" tabindex="0" data-finding='{{ f|tojson }}'
+            aria-label="Finding on {{ f.ip_address }} port {{ f.port }}. Open details.">
+          <td>
+            <div class="pw-device">
+              <span class="pw-device-ip">{{ f.ip_address }}</span>
+              <span class="pw-device-host">{{ f.hostname or f.location or 'unknown device' }}</span>
+            </div>
+          </td>
+          <td>
+            <div class="pw-device">
+              <span class="mono strong" title="{{ f.info.name }}">{{ f.port }}/{{ f.protocol }}</span>
+              <span class="pw-device-host mono">{{ f.service or 'unknown service' }}</span>
+              <span class="pw-device-host pw-muted">{{ f.finding_type|replace('_', ' ') }}</span>
+            </div>
+          </td>
+          <td>
+            {{ severity_chip(f.severity) }}
+            <div class="pw-small pw-muted" title="Base risk from the service risk table">{{ f.info.risk }}/10</div>
+          </td>
+          <td>{{ verdict_chip(f.verdict) }}</td>
+          <td class="muted pw-reason pw-col-reason" title="{{ f.reason }}">{{ f.reason }}</td>
+          <td>
+            {{ status_chip(f.status) }}
+            <div class="pw-small muted">seen {{ f.occurrence_count }}x</div>
+          </td>
+          <td class="pw-right">
+            <div class="pw-act">
+              <button class="pw-btn pw-btn-ghost pw-btn-sm" type="button" data-details>Details</button>
+              {% if can_triage and f.status == 'open' %}
+              <form method="post" action="{{ url_for('findings_bp.ack_finding') }}">
+                <input type="hidden" name="finding_id" value="{{ f.id }}">
+                <input type="hidden" name="next" value="{{ back_qs }}">
+                <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit">Acknowledge</button>
+              </form>
+              {% endif %}
+              {% if can_approve and f.status != 'closed' %}
+              <form method="post" action="{{ url_for('findings_bp.approve_finding') }}" class="pw-act-primary">
+                <input type="hidden" name="finding_id" value="{{ f.id }}">
+                <input type="hidden" name="next" value="{{ back_qs }}">
+                <button class="pw-btn pw-btn-sm" type="submit"
+                        title="Add this port to the device allowlist and close the finding">{{ icon('shield') }}Approve</button>
+              </form>
+              {% endif %}
+              {% if can_triage and f.status != 'closed' %}
+              <form method="post" action="{{ url_for('findings_bp.close_finding') }}">
+                <input type="hidden" name="finding_id" value="{{ f.id }}">
+                <input type="hidden" name="next" value="{{ back_qs }}">
+                <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit"
+                        title="Close this finding (add a note from the details sheet)">Close</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pager(page_info, 'findings_bp.findings') }}
+  {% else %}
+    {{ empty('shield', 'No findings match this filter', 'Scan an authorized device, or clear the filters above.') }}
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block modals %}
+<!-- One reusable detail sheet. The row carries its data; this fills it in. -->
+<div class="pw-modal" id="pw-finding-modal" aria-hidden="true"
+     data-device-url="{{ url_for('devices_bp.host_detail', device_id=999999999) }}"
+     data-scan-url="{{ url_for('scans_bp.scan_detail', scan_id=999999999) }}">
+  <div class="pw-modal-backdrop" data-close></div>
+  <div class="pw-modal-panel" role="dialog" aria-modal="true" aria-labelledby="pw-modal-title">
+    <div class="pw-modal-head">
+      <div>
+        <h2 id="pw-modal-title">Finding</h2>
+        <p id="pw-modal-sub"></p>
+      </div>
+      <button class="pw-modal-x" type="button" data-close aria-label="Close">{{ icon('x') }}</button>
+    </div>
+
+    <div class="pw-modal-body">
+      <div class="pw-modal-chips" id="pw-modal-chips"></div>
+      <dl class="pw-modal-grid" id="pw-modal-grid"></dl>
+
+      <div class="pw-facts" id="pw-modal-facts" hidden>
+        <div class="pw-facts-head">
+          <strong id="pw-facts-name"></strong>
+          <span class="pw-facts-chips" id="pw-facts-chips"></span>
+        </div>
+        <p class="pw-facts-row"><span class="pw-facts-key">What it does</span><span id="pw-facts-what"></span></p>
+        <p class="pw-facts-row"><span class="pw-facts-key">Why it matters</span><span id="pw-facts-why"></span></p>
+        <p class="pw-facts-row"><span class="pw-facts-key">What to do</span><span id="pw-facts-action"></span></p>
+      </div>
+
+      <div class="pw-modal-note" id="pw-modal-note" hidden></div>
+    </div>
+
+    <div class="pw-modal-foot">
+      <div class="pw-modal-links">
+        <a class="pw-btn pw-btn-ghost pw-btn-sm" id="pw-modal-device" href="#">{{ icon('server') }}Open device</a>
+        <a class="pw-btn pw-btn-ghost pw-btn-sm" id="pw-modal-scan" href="#">{{ icon('activity') }}Open scan</a>
+        <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('port_reference_bp.port_reference') }}">{{ icon('search') }}Port reference</a>
+      </div>
+
+      <div class="pw-modal-actions">
+        {% if can_triage or can_approve %}
+        <form method="post" action="{{ url_for('findings_bp.ack_finding') }}" class="pw-action-row" id="pw-act-ack" hidden>
+          <input type="hidden" name="finding_id">
+          <input type="hidden" name="next" value="{{ back_qs }}">
+          <div class="pw-action-text">
+            <strong>Acknowledge</strong>
+            <span>Mark it seen. It stays in the list until you close it.</span>
+          </div>
+          <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit">{{ icon('check') }}Acknowledge</button>
+        </form>
+
+        <form method="post" action="{{ url_for('findings_bp.close_finding') }}" class="pw-action-row" id="pw-act-close" hidden>
+          <input type="hidden" name="finding_id">
+          <input type="hidden" name="next" value="{{ back_qs }}">
+          <div class="pw-action-text">
+            <strong>Close</strong>
+            <span>Dealt with. Add an optional note.</span>
+          </div>
+          <input name="note" class="pw-input pw-input-sm" placeholder="note (optional)" aria-label="Close note" maxlength="500">
+          <button class="pw-btn pw-btn-sm" type="submit">Close finding</button>
+        </form>
+        {% endif %}
+
+        {% if can_approve %}
+        <form method="post" action="{{ url_for('findings_bp.approve_finding') }}" class="pw-action-row" id="pw-act-approve" hidden>
+          <input type="hidden" name="finding_id">
+          <input type="hidden" name="next" value="{{ back_qs }}">
+          <div class="pw-action-text">
+            <strong>Approve this port</strong>
+            <span>Adds it to the device allowlist and closes the finding — the same as approving it on the allowlist page.</span>
+          </div>
+          <div class="pw-action-fields">
+            <input name="justification" class="pw-input pw-input-sm" placeholder="why is it needed" aria-label="Justification" maxlength="500">
+            <input name="expires_days" type="number" min="0" class="pw-input pw-input-sm pw-input-narrow"
+                   placeholder="days" aria-label="Expires in days">
+            <button class="pw-btn pw-btn-sm" type="submit">{{ icon('shield') }}Approve port</button>
+          </div>
+        </form>
+        {% endif %}
+
+        <p class="pw-small pw-muted pw-modal-none" id="pw-modal-none" hidden>Nothing left to do — this finding is closed.</p>
+        {% if not (can_triage or can_approve) %}
+        <p class="pw-small pw-muted pw-modal-none">Your role can view findings but not change them.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var modal = document.getElementById('pw-finding-modal');
+    if (!modal) return;
+    var title = document.getElementById('pw-modal-title');
+    var sub = document.getElementById('pw-modal-sub');
+    var chips = document.getElementById('pw-modal-chips');
+    var grid = document.getElementById('pw-modal-grid');
+    var note = document.getElementById('pw-modal-note');
+    var deviceLink = document.getElementById('pw-modal-device');
+    var scanLink = document.getElementById('pw-modal-scan');
+    var ackForm = document.getElementById('pw-act-ack');
+    var closeForm = document.getElementById('pw-act-close');
+    var approveForm = document.getElementById('pw-act-approve');
+    var noneMsg = document.getElementById('pw-modal-none');
+    var lastFocus = null;
+
+    var SENTINEL = '999999999';
+    var deviceTpl = modal.getAttribute('data-device-url');
+    var scanTpl = modal.getAttribute('data-scan-url');
+
+    function chip(cls, text) {
+      var el = document.createElement('span');
+      el.className = 'pw-chip ' + cls;
+      el.textContent = text;
+      return el;
+    }
+
+    function row(label, value) {
+      if (value === null || value === undefined || value === '') return;
+      var dt = document.createElement('dt');
+      dt.textContent = label;
+      var dd = document.createElement('dd');
+      dd.textContent = value;
+      grid.appendChild(dt);
+      grid.appendChild(dd);
+    }
+
+    function label(t) { return (t || '').replace(/_/g, ' '); }
+    function nice(t) {
+      var s = label(t);
+      return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+    }
+    function stamp(t) { return t ? String(t).replace('T', ' ').slice(0, 19) : ''; }
+
+    function setFindingId(form, id) {
+      if (!form) return;
+      var input = form.querySelector('input[name="finding_id"]');
+      if (input) input.value = id;
+    }
+
+    // The per-port knowledge block: what the service is, its live risk score,
+    // and why it matters. Risk and band come from the server, so an override on
+    // the Risk table page is already reflected here.
+    var facts = document.getElementById('pw-modal-facts');
+
+    function showFacts(data) {
+      var info = data.info;
+      if (!facts) return;
+      if (!info) { facts.hidden = true; return; }
+      document.getElementById('pw-facts-name').textContent = info.name + ' - ' + info.ports;
+      var chipsEl = document.getElementById('pw-facts-chips');
+      chipsEl.innerHTML = '';
+      var risk = chip('pw-chip-' + info.band,
+                      'Risk ' + info.risk + '/10 - ' + info.band.charAt(0).toUpperCase() + info.band.slice(1));
+      chipsEl.appendChild(risk);
+      if (info.overridden) chipsEl.appendChild(chip('pw-chip-info', 'administrator score'));
+      document.getElementById('pw-facts-what').textContent = info.what;
+      document.getElementById('pw-facts-why').textContent = info.why;
+      document.getElementById('pw-facts-action').textContent = info.action;
+      facts.hidden = false;
+    }
+
+    function open(data) {
+      lastFocus = document.activeElement;
+      title.textContent = data.ip_address + ' · ' + data.port + '/' + data.protocol;
+      sub.textContent = nice(data.finding_type) + (data.hostname ? ' · ' + data.hostname : '');
+
+      chips.innerHTML = '';
+      chips.appendChild(chip('pw-chip-' + data.severity, data.severity));
+      chips.appendChild(chip('pw-chip-' + data.verdict, data.verdict));
+      chips.appendChild(chip('pw-chip-' + data.status, data.status));
+
+      grid.innerHTML = '';
+      row('Port', data.port + '/' + data.protocol);
+      row('Service', data.service);
+      row('Type', nice(data.finding_type));
+      row('Reason', data.reason);
+      row('Occurrences', 'seen ' + data.occurrence_count + 'x');
+      row('First seen', stamp(data.first_seen_at));
+      row('Last seen', stamp(data.last_seen_at));
+
+      showFacts(data);
+
+      if (data.note) {
+        note.textContent = data.note;
+        note.hidden = false;
+      } else {
+        note.hidden = true;
+      }
+
+      if (data.device_id) {
+        deviceLink.href = deviceTpl.replace(SENTINEL, data.device_id);
+        deviceLink.hidden = false;
+      } else {
+        deviceLink.hidden = true;
+      }
+      if (data.last_seen_scan) {
+        scanLink.href = scanTpl.replace(SENTINEL, data.last_seen_scan);
+        scanLink.hidden = false;
+      } else {
+        scanLink.hidden = true;
+      }
+
+      var closed = data.status === 'closed';
+      [ackForm, closeForm, approveForm].forEach(function (form) {
+        if (form) {
+          form.hidden = true;
+          setFindingId(form, data.id);
+        }
+      });
+      if (ackForm && !closed && data.status === 'open') ackForm.hidden = false;
+      if (closeForm && !closed) closeForm.hidden = false;
+      if (approveForm && !closed) approveForm.hidden = false;
+      var anyAction = (ackForm && !ackForm.hidden) || (closeForm && !closeForm.hidden) ||
+                      (approveForm && !approveForm.hidden);
+      if (noneMsg) noneMsg.hidden = anyAction;
+
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('pw-modal-open');
+      var x = modal.querySelector('.pw-modal-x');
+      if (x) x.focus();
+    }
+
+    function close() {
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('pw-modal-open');
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+
+    function bind(tr) {
+      tr.addEventListener('click', function (e) {
+        if (e.target.closest('a, button, form, input, select, label, textarea')) return;
+        open(JSON.parse(tr.getAttribute('data-finding')));
+      });
+      tr.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        if (e.target.closest('a, button, form, input, select, label, textarea')) return;
+        e.preventDefault();
+        open(JSON.parse(tr.getAttribute('data-finding')));
+      });
+    }
+
+    var rows = document.querySelectorAll('tr[data-finding]');
+    for (var i = 0; i < rows.length; i++) bind(rows[i]);
+
+    var buttons = document.querySelectorAll('[data-details]');
+    for (var b = 0; b < buttons.length; b++) {
+      (function (btn) {
+        btn.addEventListener('click', function (e) {
+          e.preventDefault();
+          open(JSON.parse(btn.closest('tr').getAttribute('data-finding')));
+        });
+      })(buttons[b]);
+    }
+
+    var closers = modal.querySelectorAll('[data-close]');
+    for (var c = 0; c < closers.length; c++) closers[c].addEventListener('click', close);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modal.classList.contains('is-open')) close();
+    });
+
+    // Filter dropdowns submit on change, so filtering is a selection.
+    var autos = document.querySelectorAll('[data-autosubmit]');
+    for (var a = 0; a < autos.length; a++) {
+      autos[a].addEventListener('change', function () {
+        if (this.form) this.form.submit();
+      });
+    }
+  })();
+</script>
 {% endblock %}

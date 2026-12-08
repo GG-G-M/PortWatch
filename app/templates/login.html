@@ -1,13 +1,164 @@
-{% extends "base.html" %}
-{% block content %}
-<div class="card">
-  <h2>Login</h2>
-  <form method="post">
-    <label>Username</label>
-    <input type="text" name="username" required>
-    <label>Password</label>
-    <input type="password" name="password" required>
-    <button type="submit" class="btn">Login</button>
-  </form>
+{% from "_macros.html" import icon %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>Sign in - PortWatch</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/portwatch.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/portwatch.png') }}">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-radar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 19 5"/><path d="M12 3v2M21 12h-2M12 21v-2M3 12h2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.6 7 9.5 4.1-1.9 7-5.2 7-9.5V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-7 4 14 2.5-7h5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 4.2 2.6 17.4A2 2 0 0 0 4.3 20.4h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 16.5h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A11 11 0 0 1 12 5c6.4 0 10 7 10 7a17.7 17.7 0 0 1-3.4 4.2"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.6 7 10 7a11 11 0 0 0 4.5-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+</svg>
+
+<div class="pw-login">
+  <section class="pw-login-art">
+    <div class="pw-login-orbs" aria-hidden="true">
+      <span></span><span></span><span></span><span></span>
+    </div>
+    <div class="pw-login-bubbles" aria-hidden="true">
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+    <div class="pw-login-brand">
+      <div class="pw-brand-mark"><img src="{{ url_for('static', filename='img/portwatch.png') }}" alt="PortWatch logo"></div>
+      <div>
+        <div class="pw-brand-name">PortWatch</div>
+        <div class="pw-brand-sub">Authorized network monitoring</div>
+      </div>
+    </div>
+
+    <div class="pw-login-copy">
+      <h2>See every device on the lab network, and only the ports you allowed.</h2>
+      <p>A local, read-only monitor for small lab networks. Nothing leaves this machine.</p>
+      <ul class="pw-login-points">
+        <li>{{ icon('shield') }}<span><strong>Authorization gate.</strong> Every scan target must be registered and authorized before a single packet is sent.</span></li>
+        <li>{{ icon('activity') }}<span><strong>Findings, not scores.</strong> Open ports are compared against each device's allowlist and graded High, Medium or Low with a reason.</span></li>
+        <li>{{ icon('lock') }}<span><strong>Local only.</strong> Accounts, roles and an audit log live in this instance's own database.</span></li>
+      </ul>
+    </div>
+
+    <div class="pw-login-foot">PortWatch v1.1 · IT-23 capstone</div>
+  </section>
+
+  <section class="pw-login-panel">
+    <div class="pw-login-card">
+      <h1>Sign in</h1>
+      <p class="pw-sub">Use your PortWatch account to continue.</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="pw-alerts">
+          {% for category, message in messages %}
+          <div class="pw-alert pw-alert-{{ category }}">
+            {{ icon('check' if category == 'success' else ('alert' if category == 'danger' else 'info')) }}
+            <div>{{ message }}</div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      {% endwith %}
+
+      <form method="post" action="{{ url_for('auth_bp.login', next=request.args.get('next')) }}" class="pw-login-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="pw-field pw-anim" style="--d:.10s">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" required autofocus maxlength="500">
+        </div>
+        <div class="pw-field pw-anim" style="--d:.18s">
+          <label for="password">Password</label>
+          <div class="pw-pass">
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button type="button" class="pw-pass-toggle" id="pw-pass-toggle"
+                    aria-label="Show password" aria-pressed="false" title="Show password">
+              <svg class="pw-eye-on" aria-hidden="true"><use href="#i-eye"></use></svg>
+              <svg class="pw-eye-off" aria-hidden="true"><use href="#i-eye-off"></use></svg>
+            </button>
+          </div>
+        </div>
+        <div class="pw-login-row pw-anim" style="--d:.26s">
+          <label class="pw-check pw-check-choice" for="remember">
+            <input id="remember" type="checkbox" name="remember" value="1" checked>
+            <span>Remember me</span>
+          </label>
+        </div>
+        <button type="submit" class="pw-btn pw-anim" style="--d:.34s">{{ icon('shield') }}<span class="pw-btn-label">Sign in</span><span class="pw-spinner" aria-hidden="true"></span></button>
+      </form>
+    </div>
+  </section>
 </div>
-{% endblock %}
+
+<script>
+  (function () {
+    var toggle = document.getElementById('pw-pass-toggle');
+    var pass = document.getElementById('password');
+
+    function setShown(show) {
+      if (!toggle || !pass) return;
+      pass.type = show ? 'text' : 'password';
+      toggle.classList.toggle('is-on', show);
+      toggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+      toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+      toggle.setAttribute('title', show ? 'Hide password' : 'Show password');
+      // Keep focus in the field and the caret at the end so revealing the
+      // password never interrupts typing.
+      pass.focus({ preventScroll: true });
+      var end = pass.value.length;
+      try { pass.setSelectionRange(end, end); } catch (e) {}
+    }
+
+    if (toggle && pass) {
+      toggle.addEventListener('click', function () {
+        setShown(pass.type === 'password');
+      });
+    }
+
+    // Escape hides the password again.
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && pass && pass.type === 'text') setShown(false);
+    });
+
+    // A failed sign-in gets a short nudge, and focus returns to the password box.
+    var card = document.querySelector('.pw-login-card');
+    if (card && card.querySelector('.pw-alert-danger')) {
+      card.classList.add('pw-shake');
+      if (pass) pass.focus({ preventScroll: true });
+    }
+
+    // Sign-in transition: on submit the button becomes a spinner and the card
+    // eases out, so the wait for the server reads as deliberate rather than a
+    // frozen page. If the browser restores the page (back button) the state is
+    // cleared again.
+    var form = document.querySelector('.pw-login-form');
+    function busy() {
+      if (card) card.classList.add('is-submitting');
+      var btn = form ? form.querySelector('button[type="submit"]') : null;
+      if (btn) { btn.disabled = true; btn.classList.add('is-busy'); }
+    }
+    if (form) {
+      form.addEventListener('submit', function () {
+        if (!form.checkValidity || form.checkValidity()) busy();
+      });
+    }
+    window.addEventListener('pageshow', function () {
+      if (card) card.classList.remove('is-submitting');
+      var btn = form ? form.querySelector('button[type="submit"]') : null;
+      if (btn) { btn.disabled = false; btn.classList.remove('is-busy'); }
+    });
+  })();
+</script>
+</body>
+</html>

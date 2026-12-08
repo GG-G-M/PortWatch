@@ -1,0 +1,273 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, status_chip, severity_chip, empty %}
+
+{% block title %}Scan #{{ scan.id }} - PortWatch{% endblock %}
+{% block page_title %}Scan #{{ scan.id }}{% endblock %}
+{% block page_sub %}{{ scan.label or '' }}{% endblock %}
+
+{% block content %}
+<div class="pw-breadcrumb">
+  <a href="{{ url_for('scans_bp.scans') }}">Scans</a>{{ icon('chevron') }}<span>#{{ scan.id }}</span>
+</div>
+
+<div class="pw-page-head">
+  <div>
+    <h1>Scan #{{ scan.id }} <span id="status-chip">{{ status_chip(scan.status) }}</span></h1>
+    <p>Started {{ scan.started_at or '-' }}{% if scan.finished_at %} · finished {{ scan.finished_at }}{% endif %}</p>
+  </div>
+  <div class="pw-spacer"></div>
+  {% if can_scan and scan.status in ('running', 'pending') %}
+  <form method="post" action="{{ url_for('scans_bp.cancel_scan', scan_id=scan.id) }}">
+    <button class="pw-btn pw-btn-danger" type="submit">{{ icon('x') }}Stop scan</button>
+  </form>
+  {% endif %}
+  <a class="pw-btn pw-btn-ghost" href="{{ url_for('scans_bp.scan_results_csv', scan_id=scan.id) }}">{{ icon('download') }}CSV</a>
+  <a class="pw-btn pw-btn-ghost" href="{{ url_for('scans_bp.scan_print', scan_id=scan.id) }}" target="_blank">{{ icon('clipboard') }}Print</a>
+  <a class="pw-btn pw-btn-ghost" href="{{ url_for('scans_bp.scans') }}">Back to scans</a>
+</div>
+
+<div class="pw-card" id="live-card" {% if scan.status not in ('running', 'pending') %}style="display:none"{% endif %}>
+  <div class="pw-card-head">
+    <div><h2>Scan in progress</h2><p id="live-host">{{ progress.host or 'Starting...' }}</p></div>
+  </div>
+  <div class="pw-card-body">
+    <div class="pw-scan-live">
+      <div class="pw-progress"><div class="pw-progress-fill" id="live-bar" style="width:5%"></div></div>
+      <span class="pw-scan-phase" id="live-phase">{{ progress.phase or 'running' }}</span>
+    </div>
+    <p class="pw-small pw-muted" style="margin:0">This page updates itself while the scan runs. You can leave it; the scan keeps running on the server. Use Stop scan above to end it early &mdash; results collected so far are kept.</p>
+  </div>
+</div>
+
+<div class="pw-stats" id="summary-stats" {% if not summary %}style="display:none"{% endif %}>
+  <div class="pw-stat">
+    <div class="pw-stat-top"><span class="pw-stat-label">Hosts scanned</span><span class="pw-stat-icon">{{ icon('server') }}</span></div>
+    <div class="pw-stat-value" id="s-hosts">{{ summary.hosts_scanned or 0 }}</div>
+    <div class="pw-stat-foot" id="s-rejected">{{ summary.hosts_rejected or 0 }} rejected by gate</div>
+  </div>
+  <div class="pw-stat">
+    <div class="pw-stat-top"><span class="pw-stat-label">Open ports</span><span class="pw-stat-icon">{{ icon('activity') }}</span></div>
+    <div class="pw-stat-value" id="s-ports">{{ summary.open_ports or 0 }}</div>
+    <div class="pw-stat-foot">{{ summary.ports or '' }}</div>
+  </div>
+  <div class="pw-stat">
+    <div class="pw-stat-top"><span class="pw-stat-label">Findings</span><span class="pw-stat-icon is-medium">{{ icon('alert') }}</span></div>
+    <div class="pw-stat-value" id="s-findings">{{ summary.findings or 0 }}</div>
+    <div class="pw-stat-foot">non-approved ports</div>
+  </div>
+  <div class="pw-stat">
+    <div class="pw-stat-top"><span class="pw-stat-label">Duration</span><span class="pw-stat-icon">{{ icon('target') }}</span></div>
+    <div class="pw-stat-value" id="s-duration">{{ summary.duration_s or 0 }}<span style="font-size:15px;color:var(--pw-text-muted)">s</span></div>
+    <div class="pw-stat-foot" id="s-engine">{{ (summary.engine or '-')|upper }}</div>
+  </div>
+</div>
+
+{% if scan.status == 'failed' %}
+{% if summary.cancelled %}
+<div class="pw-alert pw-alert-info" style="margin-bottom:18px">
+  {{ icon('alert') }}
+  <div>
+    <strong>You cancelled this scan.</strong>
+    Anything found before the stop was kept, so the ports and findings below are
+    real - they are just not the whole picture. Start a new scan when you are ready.
+  </div>
+</div>
+{% else %}
+<div class="pw-alert pw-alert-danger" style="margin-bottom:18px">
+  {{ icon('alert') }}
+  <div>
+    <strong>This scan did not finish.</strong>
+    {{ summary.error or 'No target passed the gate.' }}
+    {% if summary.rejected %}
+    <div style="margin-top:8px">
+      {% for item in summary.rejected %}
+      <span class="pw-chip pw-chip-mono" style="margin:2px 4px 2px 0">{{ item.ip }} &middot; code {{ item.code }} {{ item.code_name }}</span>
+      {% endfor %}
+    </div>
+    <p class="pw-small" style="margin:8px 0 0">
+      Register the device on the Devices page and give it a live authorization, then scan again.
+    </p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endif %}
+
+{% if scan.status == 'completed' and summary.rejected %}
+<div class="pw-alert pw-alert-warning" style="margin-bottom:18px">
+  {{ icon('alert') }}
+  <div>
+    <strong>{{ summary.rejected|length }} target(s) were refused by the gate.</strong>
+    Only the authorized addresses were scanned.
+  </div>
+</div>
+{% endif %}
+
+{% if summary.hosts_unreachable %}
+<div class="pw-alert pw-alert-warning" style="margin-bottom:18px">
+  {{ icon('alert') }}
+  <div>
+    <strong>{{ summary.hosts_unreachable }} scanned host(s) never answered.</strong>
+    {% if summary.reachability_hint %}
+    {{ summary.reachability_hint }}
+    {% else %}
+    Nothing came back from
+    <span class="mono">{{ summary.unreachable[:8]|join(', ') }}</span>{% if summary.unreachable|length > 8 %} and {{ summary.unreachable|length - 8 }} more{% endif %}.
+    Check that they are switched on and on this network.
+    {% endif %}
+    <p class="pw-small" style="margin:8px 0 0">
+      Devices are hidden most often by AP / client isolation on the router, or by a
+      phone hotspot that keeps clients apart by design. See the
+      <a href="{{ url_for('dashboard_bp.help_page') }}">Troubleshooting</a> page for the checklist.
+    </p>
+  </div>
+</div>
+{% endif %}
+
+{% if summary.hosts_silent and not results %}
+<div class="pw-alert pw-alert-info" style="margin-bottom:18px">
+  {{ icon('activity') }}
+  <div>
+    <strong>{{ summary.hosts_silent }} host(s) are alive but showed no open ports.</strong>
+    They answered on the network, so they are not unreachable - the ports you scanned
+    are simply closed or filtered. Widen the port preset (Common, or Nmap top 1000)
+    and scan again.
+  </div>
+</div>
+{% endif %}
+
+{% if diff %}
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Change since scan #{{ diff.prev_id }}</h2>
+      <p>{{ diff.new|length }} new open port(s), {{ diff.gone|length }} closed since the previous completed scan.</p>
+    </div>
+    <div class="pw-spacer"></div>
+    <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.scan_detail', scan_id=diff.prev_id) }}">Open #{{ diff.prev_id }}</a>
+  </div>
+  <div class="pw-card-body">
+    {% if diff.new or diff.gone %}
+    <div class="pw-grid pw-grid-2">
+      <div>
+        <h3 style="font-size:13px;margin:0 0 8px;color:#b91c1c">Appeared</h3>
+        {% if diff.new %}
+        <ul class="pw-plain-list">
+          {% for ip, port, proto in diff.new %}
+          <li><span class="mono">{{ ip }}</span> &middot; <span class="mono">{{ port }}/{{ proto }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="pw-small pw-muted" style="margin:0">None.</p>{% endif %}
+      </div>
+      <div>
+        <h3 style="font-size:13px;margin:0 0 8px;color:#15803d">Closed</h3>
+        {% if diff.gone %}
+        <ul class="pw-plain-list">
+          {% for ip, port, proto in diff.gone %}
+          <li><span class="mono">{{ ip }}</span> &middot; <span class="mono">{{ port }}/{{ proto }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}<p class="pw-small pw-muted" style="margin:0">None.</p>{% endif %}
+      </div>
+    </div>
+    {% else %}
+    <p class="pw-small pw-muted" style="margin:0">No change in open ports since the previous scan.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if results %}
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Open ports by host</h2>
+      <p>{{ results|length }} open port(s) across {{ hosts|length }} host(s)</p>
+    </div>
+    <div class="pw-spacer"></div>
+    <div class="pw-filters">
+      <span class="pw-chip pw-chip-high">High</span>
+      <span class="pw-chip pw-chip-medium">Medium</span>
+      <span class="pw-chip pw-chip-low">Low</span>
+    </div>
+  </div>
+
+  {% for ip, rows in hosts.items() %}
+  <div class="pw-table-wrap" style="border-top:1px solid var(--pw-border-soft)">
+    <table class="pw-table">
+      <thead>
+        <tr>
+          <th colspan="5" style="background:#f4f9fd;color:var(--pw-primary-dark);font-size:12px;text-transform:none;letter-spacing:0">
+            <span class="mono">{{ ip }}</span>
+            <span class="pw-chip" style="margin-left:8px">{{ rows|length }} open</span>
+          </th>
+        </tr>
+        <tr><th>Port</th><th>Service</th><th>Product / version</th><th>Banner / extra info</th><th>Severity</th></tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td class="mono strong">{{ row.port }}/{{ row.protocol }}</td>
+          <td title="{{ row.info.name }} - {{ row.info.what }}">{{ row.service or 'unknown' }}</td>
+          <td class="muted">{{ (row.product or '') ~ (' ' ~ row.version if row.version else '') or '-' }}</td>
+          <td class="muted pw-truncate" title="{{ row.extrainfo }}">{{ row.extrainfo or '-' }}</td>
+          <td>
+            {{ severity_chip(row.severity) }}
+            <div class="pw-small pw-muted" title="Base risk from the service risk table">{{ row.info.risk }}/10</div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</div>
+{% elif scan.status in ('completed', 'failed') %}
+<div class="pw-card">
+  {% if summary.hosts_unreachable %}
+  {{ empty('inbox', 'No open ports found - and no hosts answered',
+           'Nothing came back from any scanned address, so this is a reachability problem, not an empty host. The banner above says what to check, and the Troubleshooting page has the full list.') }}
+  {% elif summary.hosts_silent %}
+  {{ empty('inbox', 'No open ports found, but the hosts are up',
+           'Every host answered the network yet exposed nothing on the ports you chose. Widen the preset to Common or Nmap top 1000 and scan again.') }}
+  {% else %}
+  {{ empty('inbox', 'No open ports found',
+           'Either the host filtered everything, or the ports you chose are all closed. Try the Common or Nmap top 1000 preset.') }}
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var terminal = {{ 'false' if scan.status in ('running', 'pending') else 'true' }};
+    if (terminal) return;
+    var bar = document.getElementById('live-bar');
+    var phase = document.getElementById('live-phase');
+    var host = document.getElementById('live-host');
+
+    function poll() {
+      fetch("{{ url_for('scans_bp.scan_status', scan_id=scan.id) }}", {headers: {'Accept': 'application/json'}})
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data.progress) {
+            var total = data.progress.total || 1;
+            var done = data.progress.done || 0;
+            var pct = Math.max(5, Math.min(100, Math.round(done / total * 100)));
+            if (bar) bar.style.width = pct + '%';
+            if (phase) phase.textContent = (data.progress.phase || 'running') + ' ' + done + '/' + total;
+            if (host) host.textContent = data.progress.host ? 'Scanning ' + data.progress.host : 'Preparing targets...';
+          }
+          if (data.status && data.status !== 'running' && data.status !== 'pending') {
+            window.location.reload();
+            return;
+          }
+          setTimeout(poll, 2000);
+        })
+        .catch(function () { setTimeout(poll, 4000); });
+    }
+    setTimeout(poll, 1200);
+  })();
+</script>
+{% endblock %}

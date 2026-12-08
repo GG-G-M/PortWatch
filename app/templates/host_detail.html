@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, auth_chip, severity_chip, empty %}
+
+{% block title %}{{ device.ip_address }} - PortWatch{% endblock %}
+{% block page_title %}Host detail{% endblock %}
+{% block page_sub %}{{ device.ip_address }}{% if device.hostname %} · {{ device.hostname }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="pw-page-head">
+  <div>
+    <h1 class="mono">{{ device.ip_address }}</h1>
+    <p>{{ device.hostname or 'no hostname' }}{% if device.location %} · {{ device.location }}{% endif %}
+       {% if device.owner %} · {{ device.owner }}{% endif %}</p>
+  </div>
+  <div class="pw-spacer"></div>
+  <a class="pw-btn pw-btn-ghost" href="{{ url_for('devices_bp.devices') }}">{{ icon('chevron') }}All devices</a>
+</div>
+
+<div class="pw-stats">
+  <div class="pw-stat">
+    <span class="pw-stat-label">Open ports (last scan)</span>
+    <span class="pw-stat-value">{{ latest|length }}</span>
+  </div>
+  <div class="pw-stat">
+    <span class="pw-stat-label">Open findings</span>
+    <span class="pw-stat-value">{{ findings|length }}</span>
+    <span class="pw-small muted">H {{ sev.high }} · M {{ sev.medium }} · L {{ sev.low }}</span>
+  </div>
+  <div class="pw-stat">
+    <span class="pw-stat-label">Approved ports</span>
+    <span class="pw-stat-value">{{ allow|length }}</span>
+  </div>
+  <div class="pw-stat">
+    <span class="pw-stat-label">Gate</span>
+    <div class="pw-stat-value" style="font-size:16px;padding-top:4px">{{ auth_chip(auth_state) }}</div>
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Open-port trend</h2>
+      <p>Open ports per scan, most recent twelve
+        {%- if last_scan %} · last scan #{{ last_scan.id }} {{ (last_scan.finished_at or last_scan.started_at or '')[:16] }}{% endif %}</p>
+    </div>
+    <div class="pw-spacer"></div>
+    {% if spark.n > 1 %}
+    <span class="pw-chip pw-chip-info">{{ spark.min }}&ndash;{{ spark.max }} ports</span>
+    {% endif %}
+  </div>
+  <div class="pw-card-body">
+    {% if spark.points %}
+    <svg class="pw-spark" viewBox="0 0 {{ spark.width }} {{ spark.height }}"
+         preserveAspectRatio="none" role="img"
+         aria-label="Open ports over the last {{ spark.n }} scans, between {{ spark.min }} and {{ spark.max }}">
+      <polyline points="{{ spark.points }}" fill="none" stroke="var(--pw-primary)"
+                stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <p class="pw-small pw-muted" style="margin:8px 0 0">
+      Latest value: <strong>{{ spark.last }}</strong> open port(s) across {{ spark.n }} scan(s).
+    </p>
+    {% else %}
+      <p class="pw-small pw-muted" style="margin:0">No scans recorded for this device yet. Run a scan to start the trend.</p>
+    {% endif %}
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head"><div><h2>Open ports</h2><p>From the most recent scan of this device</p></div></div>
+  {% if latest %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead><tr><th class="num">Port</th><th>Protocol</th><th>Service</th><th>Product / version</th><th>Allowlist</th></tr></thead>
+      <tbody>
+        {% for p in latest %}
+        <tr>
+          <td class="num strong">{{ p.port }}</td>
+          <td>{{ p.protocol }}</td>
+          <td>{{ p.service or 'unknown' }}</td>
+          <td class="muted">{{ p.product or '' }}{% if p.version %} {{ p.version }}{% endif %}{% if not p.product and not p.version %}-{% endif %}</td>
+          <td>{% if p.approved %}<span class="pw-chip pw-chip-approved">approved</span>
+              {% else %}<span class="pw-chip pw-chip-unapproved">not approved</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty('server', 'No scan results yet', 'Run a scan of this device to populate its ports.') }}
+  {% endif %}
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head"><div><h2>Open findings</h2><p>{{ findings|length }} open</p></div>
+    <div class="pw-spacer"></div>
+    <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('findings_bp.findings') }}">{{ icon('alert') }}All findings</a>
+  </div>
+  {% if findings %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead><tr><th>Severity</th><th class="num">Port</th><th>Type</th><th>Reason</th><th class="num">Seen</th></tr></thead>
+      <tbody>
+        {% for f in findings %}
+        <tr>
+          <td>{{ severity_chip(f.severity) }}</td>
+          <td class="num">{{ f.port }}/{{ f.protocol }}</td>
+          <td>{{ (f.finding_type or '').replace('_', ' ') }}</td>
+          <td class="muted">{{ f.reason or '' }}</td>
+          <td class="num">×{{ f.occurrence_count }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="pw-card-body"><p class="pw-small pw-muted" style="margin:0">No open findings. This device is clean.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

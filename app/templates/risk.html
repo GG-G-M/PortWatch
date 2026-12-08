@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, empty %}
+
+{% block title %}Risk table - PortWatch{% endblock %}
+{% block page_title %}Risk table{% endblock %}
+{% block page_sub %}The service scores behind every finding's severity{% endblock %}
+
+{% block content %}
+<div class="pw-page-head">
+  <div>
+    <h1>Service risk table</h1>
+    <p>Each open port is scored 1&ndash;10 and banded: 8&ndash;10 is <strong>high</strong>,
+       4&ndash;7 is <strong>medium</strong>, 0&ndash;3 is <strong>low</strong>. Editing a score
+       re-bands findings that are still open and changes how the next scan classifies that
+       service. A service that is not listed defaults to 9. The
+       <a href="{{ url_for('port_reference_bp.port_reference') }}">Port reference</a> explains
+       what each service does.</p>
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head"><div><h2>Set a score</h2><p>Overrides the built-in number for one service</p></div></div>
+  <div class="pw-card-body">
+    <form method="post" action="{{ url_for('users_bp.set_risk') }}" class="pw-inline-form">
+      <div class="pw-field" style="min-width:220px">
+        <label for="service">Service</label>
+        <input id="service" name="service" class="pw-input mono" list="risk-services"
+               placeholder="mysql" required>
+        <datalist id="risk-services">
+          {% for r in rows %}<option value="{{ r.service }}"></option>{% endfor %}
+        </datalist>
+      </div>
+      <div class="pw-field" style="max-width:150px">
+        <label for="risk">Risk (0&ndash;10)</label>
+        <input id="risk" name="risk" type="number" min="0" max="10" value="8" class="pw-input" required>
+      </div>
+      <button class="pw-btn" type="submit">{{ icon('shield') }}Save score</button>
+    </form>
+    <p class="pw-hint" style="margin-top:8px">
+      The alert threshold is currently <strong>{{ threshold }}</strong>
+      &mdash; it drives both the dashboard banner and the optional email. Set it with
+      the environment variable PORTWATCH_ALERT_SEVERITY (high / medium / low / off).
+    </p>
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head"><div><h2>Services</h2><p>{{ rows|length }} service(s) scored</p></div></div>
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead><tr><th>Service</th><th>What it does</th><th class="num">Risk</th><th class="num">Built-in</th><th>Band</th><th>Source</th><th class="pw-right">Actions</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>
+            <div class="mono strong">{{ r.service }}</div>
+            <div class="pw-small muted">{{ r.info.name }}</div>
+          </td>
+          <td class="muted pw-risk-what">
+            {{ r.info.what }}
+            <div class="pw-small" style="margin-top:4px">{{ r.info.action }}</div>
+          </td>
+          <td class="num">{{ r.risk }}</td>
+          <td class="num muted">{{ r.default if r.default is not none else '-' }}</td>
+          <td>
+            {% if r.risk >= 8 %}<span class="pw-chip pw-chip-high">High</span>
+            {% elif r.risk >= 4 %}<span class="pw-chip pw-chip-medium">Medium</span>
+            {% else %}<span class="pw-chip pw-chip-low">Low</span>{% endif %}
+          </td>
+          <td>
+            {% if r.overridden %}
+              <span class="pw-chip pw-chip-info">override</span>
+              <div class="pw-small muted">{{ r.updated_by or 'admin' }}{% if r.updated_at %} · {{ r.updated_at[:10] }}{% endif %}</div>
+            {% else %}<span class="muted">built-in</span>{% endif %}
+          </td>
+          <td class="pw-right">
+            {% if r.overridden %}
+            <form method="post" action="{{ url_for('users_bp.delete_risk', service=r.service) }}">
+              <button class="pw-btn pw-btn-ghost pw-btn-sm" type="submit">Reset</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

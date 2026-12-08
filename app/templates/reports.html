@@ -1,9 +1,75 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}Reports - PortWatch{% endblock %}
+{% block page_title %}Reports{% endblock %}
+{% block page_sub %}Exports for the paper appendix and for printing{% endblock %}
+
 {% block content %}
-<h1>Reports</h1>
-<div class="card">
-  <h2>Exports</h2>
-  <p><a class="btn" href="{{ url_for('reports_bp.findings_csv') }}">Export Findings as CSV</a></p>
-  <p><a class="btn" href="{{ url_for('reports_bp.print_report') }}">Print-Friendly Report</a></p>
+<div class="pw-page-head">
+  <div>
+    <h1>Reports</h1>
+    <p>Every export carries severity and verdict only. PortWatch never produces a numeric exposure score for a device.</p>
+  </div>
+</div>
+
+<div class="pw-stats">
+  <div class="pw-stat">
+    <div class="pw-stat-top"><span class="pw-stat-label">Devices</span><span class="pw-stat-icon">{{ icon('server') }}</span></div>
+    <div class="pw-stat-value">{{ counts.devices }}</div>
+  </div>
+  <div class="pw-stat">
+    <div class="pw-stat-top"><span class="pw-stat-label">Scans</span><span class="pw-stat-icon">{{ icon('activity') }}</span></div>
+    <div class="pw-stat-value">{{ counts.scans }}</div>
+  </div>
+  <div class="pw-stat">
+    <div class="pw-stat-top"><span class="pw-stat-label">Findings</span><span class="pw-stat-icon is-medium">{{ icon('alert') }}</span></div>
+    <div class="pw-stat-value">{{ counts.findings }}</div>
+  </div>
+</div>
+
+<div class="pw-grid pw-grid-2">
+  <div class="pw-card">
+    <div class="pw-card-head">
+      <div class="pw-stat-icon">{{ icon('download') }}</div>
+      <div>
+        <h2>Findings CSV</h2>
+        <p>One row per finding, sorted by id</p>
+      </div>
+    </div>
+    <div class="pw-card-body">
+      <p class="pw-small pw-muted" style="margin-top:0">Columns: id, ip_address, port, protocol, severity, verdict, finding_type, reason, status, occurrence_count, first_seen_at, last_seen_at.</p>
+      {% if session.get('role_name') in ('Administrator', 'Lab Technician / Security Analyst') %}
+      <a class="pw-btn" href="{{ url_for('reports_bp.findings_csv') }}">{{ icon('download') }}Download findings.csv</a>
+      {% else %}
+      <p class="pw-small pw-muted" style="margin:0">Your role can read everything on this page but not
+      export the list. Ask an administrator or a lab technician for the CSV.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="pw-card">
+    <div class="pw-card-head">
+      <div class="pw-stat-icon">{{ icon('clipboard') }}</div>
+      <div>
+        <h2>Print report</h2>
+        <p>Devices plus findings, print-ready</p>
+      </div>
+    </div>
+    <div class="pw-card-body">
+      <p class="pw-small pw-muted" style="margin-top:0">A clean page for printing or saving as PDF. Browser print dialog, no extra tooling. Good for the appendix screenshots.</p>
+      <a class="pw-btn pw-btn-ghost" href="{{ url_for('reports_bp.print_report') }}" target="_blank" rel="noopener">{{ icon('clipboard') }}Open print view</a>
+    </div>
+  </div>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head"><div><h2>Per-scan reports</h2><p>Each scan has its own CSV and print sheet, opened from the scan page</p></div></div>
+  <div class="pw-card-body">
+    <p class="pw-small pw-muted" style="margin:0">
+      Open <a href="{{ url_for('scans_bp.scans') }}">Scans</a>, pick a run, and use <strong>CSV</strong> or <strong>Print</strong> on that scan.
+      The per-scan CSV lists every open port for that run; the print sheet adds the summary and severity.
+    </p>
+  </div>
 </div>
 {% endblock %}

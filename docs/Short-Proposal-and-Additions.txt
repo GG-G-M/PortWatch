@@ -1,0 +1,180 @@
+PORTWATCH - SHORT PROPOSAL AND ADDITIONS
+Copy-paste source for the IT-23 proposal. Two parts: a shortened proposal
+(PART A) and what to change or add (PARTS B, C, D).
+
+Note: this is aligned to the vault Proposal Draft, because the Google Doc
+needs a sign-in. If the Doc has changed, paste its current text and this
+will be re-cut to match.
+
+
+============================================================
+PART A - SHORTENED PROPOSAL (paste-ready)
+============================================================
+
+TITLE
+PortWatch: An Open Port Assessment and Allowlist Compliance Tool for
+Authorized Laboratory Networks Using Nmap and Flask
+
+THE PROBLEM
+Computer laboratories quietly accumulate open services: a database installed
+for one project that keeps listening, Remote Desktop switched on for one
+demonstration and never switched off, file sharing on by default. Each of
+those is an open port, and anyone on the laboratory network can reach it.
+
+WHAT IT IS
+PortWatch is a small web tool that scans only authorized laboratory devices,
+compares their open ports against an approved allowlist, and reports anything
+that should not be open.
+
+STACK (one install)
+Python 3 - Nmap - Flask - SQLite - Jinja2, HTML and CSS. Only Flask has to be
+installed; everything else ships with Python or Nmap.
+
+DETECTION TECHNIQUES
+1. Port and service enumeration - identifies the service and version behind
+   each open port.
+2. Allowlist comparison - expected, unexpected, or risky.
+3. Unnecessary exposed port detection.
+4. Risky service classification - Telnet, FTP, SMB, RDP, VNC, and
+   unauthenticated databases.
+5. Unexpected listening service detection - a diff against the previous scan.
+
+WHAT IT DELIVERS (monitoring, alerts and access control)
+- Dashboard: device count, open findings, and a severity breakdown.
+- High / Medium / Low severity with the reason for every finding.
+- Finding lifecycle: open, acknowledged, closed, each with a note.
+- Scan history with new-listener and version-change detection.
+- Network discovery that lists live devices and their open ports before you
+  scan them.
+- Alert on High findings - an on-screen banner, plus optional email.
+- Editable service risk table - change a service's severity without touching
+  code.
+- Per-device page with an open-port trend line.
+- Scheduled scans, scan cancellation, and a global "never scan" denylist.
+- Three roles and an audit log of every action.
+- Forced password change at first sign-in.
+- CSV export and a print-friendly report.
+
+PROJECT OBJECTIVES
+1. Build a Python, Nmap and Flask tool that lists open ports and services on
+   explicitly authorized devices only.
+2. Enforce an authorization check: refuse anything outside a private range,
+   outside a valid authorization, or not registered - and record every
+   refusal.
+3. Compare results with an approved allowlist and flag unnecessary exposed
+   ports, risky services, and unexpected listeners.
+4. Store scan history so change since the last scan is visible and results
+   can be exported as evidence.
+
+PROJECT DESCRIPTION (condensed)
+Problem and who it is for. Laboratory and system administrators do not need
+an attack tool. They need a quick, repeatable check that answers one
+question: is every open port on this machine supposed to be here?
+
+What it does. PortWatch scans only registered devices covered by a valid
+authorization; every other target is refused and the refusal is recorded. For
+the devices that pass, it lists open ports, compares them against the
+allowlist, and flags unnecessary exposed ports, risky services, and
+unexpected listeners. Every scan is saved so the next check shows what
+changed.
+
+Why these tools. Nmap runs the scan and returns XML; Python parses that and
+applies the allowlist rules and severity bands; Flask serves the pages;
+SQLite keeps everything in one file, so there is no database server to
+install. Nmap follows the accepted method in NIST SP 800-115, so this
+automates a known technique instead of inventing one.
+
+Impact. The result is a move from firefighting to scheduled maintenance: once
+the baseline exists, an unapproved port becomes a same-day task instead of a
+surprise during an incident.
+
+SYSTEM FLOW
+Authorize scan scope -> Discover devices -> Run Nmap scan -> Parse XML
+results -> Compare with allowlist -> Rate and flag findings -> Alert on High
+-> Store scan history -> Report.
+
+
+============================================================
+PART B - WHAT TO CHANGE IN THE EXISTING DRAFT
+============================================================
+
+1. Replace the "Monitoring and Alert Features" list. It currently has six
+   bullets and omits most of what is actually built (discovery, alerts,
+   scheduled scans, denylist, roles and audit log, the device trend page).
+   Use the twelve-bullet list above. This is the biggest upgrade, because the
+   section title already promises "Alert Features" that the draft never
+   describes.
+2. Add the missing alert. Say, in one line, that a High finding raises an
+   on-screen alert and can email a recipient. Right now "Alert Features"
+   contains no alert.
+3. Fix "Windows Task Scheduler". The tool ships its own built-in scheduler
+   (a background thread); Task Scheduler is not used. Remove it, or relabel
+   it "optional OS scheduling".
+4. Widen the port-scan wording. "Top 1,000 TCP ports" can become "a
+   selectable profile - quick, top-1000, or full". Keep top-1000 if you want
+   the simplest sentence.
+5. Mention discovery first. The flow is now: find the devices, then scan the
+   authorized ones. One added clause makes the tool sound like a workflow,
+   not a one-shot scanner.
+
+
+============================================================
+PART C - WHAT TO ADD (new text, copy-paste)
+============================================================
+
+C1 - Alerts and reporting (new subsection)
+Every finding is rated High, Medium, or Low. A finding at or above the
+configured alert level raises a banner on the dashboard and, when an email
+recipient is configured, sends a short message listing the affected address,
+port, service, and reason. The alert level is one setting, so a quiet lab and
+a strict lab run the same code. Reports are downloadable as CSV and as a
+print-friendly page for evidence.
+
+C2 - Discovery (new sentence for the description or the flow)
+Before scanning, PortWatch discovers the live devices on the local segment
+using ARP, a TCP probe, and an Nmap ping sweep, so an operator starts from a
+real device list instead of typing addresses. Only devices that are
+registered and authorized are then scanned.
+
+C3 - Severity and the risk table (new sentence)
+Severity comes from a service risk table the operator can edit from the web
+interface: raising or lowering one service's score changes how the next scan
+classifies it, with no code change. There is no weighted score, because there
+is no standard for one - approval stays a separate yes/no.
+
+C4 - Security and access control (new bullet list)
+- Three roles: Administrator, Lab Technician / Security Analyst, Viewer.
+- Every action is written to an audit log (sign-ins, scans, allowlist
+  changes, overrides).
+- New accounts and administrator resets must set a new password at first
+  sign-in.
+- Failed sign-ins are throttled; sessions and forms are protected against
+  cross-site request forgery.
+- A global denylist refuses a "never scan" address even if it is registered.
+
+C5 - Panel Q&A row (add to the questions table)
+Q: "How does it alert?"
+A: A High finding shows a banner on the dashboard immediately, and - when a
+mail recipient is set - sends an email with the address, port, service, and
+reason. The on-screen alert always works; email is optional.
+
+C6 - A sentence about the demonstration (optional)
+In testing on a single /24 segment, discovery found eleven live hosts where a
+ping-only sweep returned two, confirming the tool sees the real devices on
+the network and not just the gateway and itself.
+
+
+============================================================
+PART D - DO NOT CLAIM (accuracy guards)
+============================================================
+
+- Not multi-subnet. Discovery and scanning handle one /24 at a time by
+  design. Do not claim /16 or multi-subnet support.
+- Not a vulnerability scanner. No CVE matching, no exploitation, no NSE vuln
+  scripts. It reads; it does not act.
+- Not MySQL/PostgreSQL. The database is SQLite, one file, no server.
+- Email is opt-in. The on-screen alert always works; email needs SMTP
+  settings and is silent until configured. Do not write that email "always"
+  fires.
+- No OS scheduler. Scheduling is built into the tool, not Windows Task
+  Scheduler.

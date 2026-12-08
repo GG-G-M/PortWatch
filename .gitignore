@@ -22,12 +22,16 @@ env/
 ENV/
 .env
 instance/
+# One folder per network: portwatch.db, secret_key, site.json, logs.
+sites/
 *.db
 *.sqlite
 *.sqlite3
 .nmap/
 *.xml
 !fixtures/nmap_xml/*.xml
+tools/
+nmap.zip
 .pytest_cache/
 .coverage
 htmlcov/
@@ -35,3 +39,10 @@ htmlcov/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Frozen launcher build output
+PortWatch.exe
+*.spec.bak
+
+# Explorer folder icon (local to this machine)
+desktop.ini

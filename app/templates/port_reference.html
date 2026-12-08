@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+
+{% block title %}Port reference - PortWatch{% endblock %}
+{% block page_title %}Port reference{% endblock %}
+{% block page_sub %}What each service does, and why it matters{% endblock %}
+
+{% block content %}
+<div class="pw-page-head">
+  <div>
+    <h1>Port reference</h1>
+    <p>Every service PortWatch can name, in plain words. The score is the same one the
+       classifier uses for a finding, so an Administrator's change on the
+       <a href="{{ url_for('users_bp.risk_table') }}">Risk table</a> shows up here too.
+       A service that is not listed defaults to <strong>9 (High)</strong>.</p>
+  </div>
+  <div class="pw-spacer"></div>
+  <span class="pw-chip pw-chip-info">{{ total }} services</span>
+</div>
+
+<div class="pw-card">
+  <div class="pw-card-head pw-card-head-wrap">
+    <div class="pw-field pw-field-inline" style="min-width:280px">
+      <label for="port-q">Search</label>
+      <input id="port-q" class="pw-input pw-input-sm" type="search"
+             placeholder="port, service or word - e.g. 3389, telnet, password" autocomplete="off">
+    </div>
+    <div class="pw-spacer"></div>
+    <span class="pw-small pw-muted nowrap" id="port-count">{{ total }} shown</span>
+  </div>
+  <div class="pw-card-body">
+    <div class="pw-port-jump">
+      {% for g in groups %}
+      <a class="pw-chip pw-chip-mono" href="#cat-{{ loop.index }}">{{ g.category }} ({{ g.rows|length }})</a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+{% for g in groups %}
+<div class="pw-card pw-port-group" id="cat-{{ loop.index }}">
+  <div class="pw-card-head">
+    <div>
+      <h2>{{ g.category }}</h2>
+      <p>{{ g.rows|length }} service{{ '' if g.rows|length == 1 else 's' }}, highest risk first</p>
+    </div>
+  </div>
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead>
+        <tr>
+          <th class="nowrap">Port</th><th>Service</th><th>What it does</th>
+          <th>Why it matters</th><th>What to do</th><th class="nowrap">Risk</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in g.rows %}
+        <tr class="pw-port-row" data-search="{{ (r.ports ~ ' ' ~ r.service ~ ' ' ~ r.name ~ ' ' ~ r.what ~ ' ' ~ r.why ~ ' ' ~ r.action)|lower }}">
+          <td class="mono strong nowrap">{{ r.ports or '-' }}</td>
+          <td>
+            <span class="strong">{{ r.name }}</span>
+            <div class="pw-small pw-muted mono">{{ r.service }}</div>
+          </td>
+          <td>{{ r.what }}</td>
+          <td class="muted">{{ r.why }}</td>
+          <td class="muted">{{ r.action }}</td>
+          <td class="nowrap">
+            <span class="pw-chip pw-chip-{{ r.band }}"><span class="pw-chip-dot"></span>{{ r.risk }}/10</span>
+            {% if r.overridden %}<div class="pw-small pw-muted">override</div>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endfor %}
+
+<div class="pw-card" id="port-empty" hidden>
+  <div class="pw-empty">
+    {{ icon('search') }}
+    <div class="pw-empty-title">No service matches that search</div>
+    <p>Try a port number, a service name, or a plainer word such as "password" or "share".</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var input = document.getElementById('port-q');
+    if (!input) return;
+    var rows = document.querySelectorAll('tr.pw-port-row');
+    var groups = document.querySelectorAll('.pw-port-group');
+    var count = document.getElementById('port-count');
+    var empty = document.getElementById('port-empty');
+
+    function apply() {
+      var q = input.value.trim().toLowerCase();
+      var shown = 0;
+      for (var i = 0; i < rows.length; i++) {
+        var hit = !q || rows[i].getAttribute('data-search').indexOf(q) !== -1;
+        rows[i].hidden = !hit;
+        if (hit) shown++;
+      }
+      for (var g = 0; g < groups.length; g++) {
+        groups[g].hidden = !groups[g].querySelector('tr.pw-port-row:not([hidden])');
+      }
+      if (count) count.textContent = shown + ' shown';
+      if (empty) empty.hidden = shown !== 0;
+    }
+
+    input.addEventListener('input', apply);
+  })();
+</script>
+{% endblock %}

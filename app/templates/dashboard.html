@@ -1,29 +1,258 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, severity_chip, verdict_chip, status_chip, empty %}
+
+{% block title %}Dashboard - PortWatch{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_sub %}Lab network posture at a glance{% endblock %}
+
 {% block content %}
-<h1>Dashboard</h1>
-<div class="grid">
-  <div class="card stat"><div class="stat-num">{{ devices_count }}</div><div class="stat-label">Devices</div></div>
-  <div class="card stat"><div class="stat-num">{{ open_findings }}</div><div class="stat-label">Open Findings</div></div>
-  <div class="card stat"><div class="stat-num">{{ scans_count }}</div><div class="stat-label">Scans</div></div>
+{% if alert_count and alert_floor != 'off' %}
+<div class="pw-alert pw-alert-danger">
+  {{ icon('alert') }}
+  <div>
+    <strong>{{ alert_count }} open finding{{ 's' if alert_count != 1 }} at or above the {{ alert_floor }} alert threshold.</strong>
+    Review the findings below and either approve the port or close it on the host.
+    {% if alert_email %}An alert email is configured to notify on new ones.{% else %}Email alerts are off (set SMTP to enable).{% endif %}
+    <a href="{{ url_for('findings_bp.findings') }}">Open Findings</a>.
+  </div>
 </div>
-<div class="card">
-  <h2>Open Findings (Top 10)</h2>
-  <table>
-    <thead><tr><th>IP</th><th>Port/Proto</th><th>Severity</th><th>Verdict</th><th>Reason</th><th>Status</th></tr></thead>
-    <tbody>
-      {% for f in findings %}
-      <tr>
-        <td>{{ f.ip_address }}</td>
-        <td>{{ f.port }}/{{ f.protocol }}</td>
-        <td class="sev-{{ f.severity }}">{{ f.severity }}</td>
-        <td>{{ f.verdict }}</td>
-        <td>{{ f.reason }}</td>
-        <td>{{ f.status }}</td>
-      </tr>
-      {% else %}
-      <tr><td colspan="6">No open findings</td></tr>
+{% endif %}
+
+{% if first_run %}
+<div class="pw-card pw-onboard">
+  <div class="pw-card-head">
+    <div>
+      <h2>Welcome to PortWatch</h2>
+      <p>Nothing is registered yet. Four steps from an empty install to your first finding.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    <ol class="pw-steps">
+      <li><strong>Discover the network</strong> &mdash; find the devices that are really online.
+        <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.discover') }}">{{ icon('radar') }}Discover</a></li>
+      <li><strong>Register a device</strong> and grant it an authorization. Nothing is scanned without one.</li>
+      <li><strong>Approve the ports</strong> that device is supposed to expose.</li>
+      <li><strong>Run a scan</strong>, then triage anything that shows up under Findings.</li>
+    </ol>
+    <p class="pw-small pw-muted" style="margin:12px 0 0">New here? The <a href="{{ url_for('dashboard_bp.help_page') }}">guide and glossary</a> explains every word on screen.</p>
+  </div>
+</div>
+{% endif %}
+
+<div class="pw-page-head">
+  <div>
+    <h1>Good to see you, {{ session.get('username') }}</h1>
+    <p>{{ network.adapter or 'This host' }} at <span class="mono">{{ network.ip }}</span>, watching <span class="mono">{{ network.subnet }}</span>.</p>
+  </div>
+  <div class="pw-spacer"></div>
+  <a class="pw-btn pw-btn-ghost" href="{{ url_for('scans_bp.discover') }}">{{ icon('radar') }}Discover network</a>
+  <a class="pw-btn" href="{{ url_for('scans_bp.scans') }}">{{ icon('play') }}New scan</a>
+</div>
+
+<div class="pw-stats">
+  <a class="pw-stat" href="{{ url_for('devices_bp.devices') }}" title="Open Devices">
+    <div class="pw-stat-top">
+      <span class="pw-stat-label">Devices</span>
+      <span class="pw-stat-icon">{{ icon('server') }}</span>
+    </div>
+    <div class="pw-stat-value">{{ devices_count }}</div>
+    <div class="pw-stat-foot">{{ authorized_count }} authorized for scanning</div>
+  </a>
+
+  <a class="pw-stat" href="{{ url_for('findings_bp.findings', status='open') }}" title="Open findings">
+    <div class="pw-stat-top">
+      <span class="pw-stat-label">Open findings</span>
+      <span class="pw-stat-icon is-high">{{ icon('alert') }}</span>
+    </div>
+    <div class="pw-stat-value">{{ open_findings }}</div>
+    <div class="pw-stat-foot">{{ severity.high }} high, {{ severity.medium }} medium, {{ severity.low }} low</div>
+  </a>
+
+  <a class="pw-stat" href="{{ url_for('scans_bp.scans') }}" title="Scan history">
+    <div class="pw-stat-top">
+      <span class="pw-stat-label">Scans run</span>
+      <span class="pw-stat-icon">{{ icon('activity') }}</span>
+    </div>
+    <div class="pw-stat-value">{{ scans_count }}</div>
+    <div class="pw-stat-foot">
+      {% if last_scan %}Last: #{{ last_scan.id }} {{ last_scan.status }}{% else %}No scans yet{% endif %}
+    </div>
+  </a>
+
+  <a class="pw-stat" href="{{ url_for('dashboard_bp.help_page') }}#engine" title="How scanning engines work">
+    <div class="pw-stat-top">
+      <span class="pw-stat-label">Scanner</span>
+      <span class="pw-stat-icon {{ 'is-low' if nmap else 'is-medium' }}">{{ icon('target') }}</span>
+    </div>
+    <div class="pw-stat-value" style="font-size:18px;padding-top:6px">{{ 'Nmap' if nmap else 'Built-in' }}</div>
+    <div class="pw-stat-foot">{{ 'Service + version detection' if nmap else 'Pure Python connect scan' }}</div>
+  </a>
+</div>
+
+{% if chart %}
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Open ports per scan <span class="pw-chip pw-chip-info">trend</span></h2>
+      <p>Last {{ chart.n }} run(s). Hover a point for its scan, click it to open that scan.</p>
+    </div>
+    <div class="pw-spacer"></div>
+    <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.scans') }}">All scans</a>
+  </div>
+  <div class="pw-card-body">
+    <div class="pw-chart-legend">
+      <span class="pw-legend-key"><i class="is-ports"></i>Open ports</span>
+      <span class="pw-legend-key"><i class="is-findings"></i>New findings</span>
+      <span class="pw-spacer"></span>
+      <span class="pw-small pw-muted">Latest: {{ chart.last_ports }} open · {{ chart.last_findings }} new</span>
+    </div>
+    <div class="pw-chart-scroll">
+    <svg class="pw-chart-svg" viewBox="0 0 {{ chart.width }} {{ chart.height }}"
+         preserveAspectRatio="xMidYMid meet" role="img"
+         aria-label="Open ports and new findings across the last {{ chart.n }} scans. Latest scan: {{ chart.last_ports }} open ports and {{ chart.last_findings }} new findings.">
+      {% for tk in chart.ticks %}
+      <line class="pw-chart-grid" x1="{{ chart.pl }}" y1="{{ tk.y }}" x2="{{ chart.right }}" y2="{{ tk.y }}"/>
+      <text class="pw-chart-ytick" x="{{ chart.pl - 8 }}" y="{{ tk.y + 4 }}" text-anchor="end">{{ tk.v }}</text>
       {% endfor %}
-    </tbody>
-  </table>
+      {% for lb in chart.labels %}
+      {% if chart.n <= 8 or loop.index0 % 2 == 0 %}
+      <text class="pw-chart-xtick" x="{{ lb.x }}" y="{{ chart.bottom + 20 }}" text-anchor="middle">{{ lb.text }}</text>
+      {% endif %}
+      {% endfor %}
+      <polyline class="pw-chart-line is-ports" points="{{ chart.ports }}"/>
+      <polyline class="pw-chart-line is-findings" points="{{ chart.findings }}"/>
+      {% for d in chart.dots %}
+      <a class="pw-chart-hit" href="{{ url_for('scans_bp.scan_detail', scan_id=d.id) }}">
+        <circle class="pw-chart-dot is-ports" cx="{{ d.x }}" cy="{{ d.yp }}" r="4">
+          <title>Scan #{{ d.id }} · {{ d.ports }} open port(s) · {{ d.findings }} new finding(s)</title>
+        </circle>
+        <circle class="pw-chart-dot is-findings" cx="{{ d.x }}" cy="{{ d.yf }}" r="3.4">
+          <title>Scan #{{ d.id }} · {{ d.findings }} new finding(s)</title>
+        </circle>
+      </a>
+      {% endfor %}
+    </svg>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="pw-grid pw-grid-side">
+  <div>
+    <div class="pw-card">
+      <div class="pw-card-head">
+        <div>
+          <h2>Open findings</h2>
+          <p>Ordered by severity, newest first</p>
+        </div>
+        <div class="pw-spacer"></div>
+        <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('findings_bp.findings') }}">All findings</a>
+      </div>
+
+      {% if findings %}
+      <div class="pw-table-wrap">
+        <table class="pw-table">
+          <thead>
+            <tr><th>Device</th><th>Port</th><th>Severity</th><th>Reason</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {% for f in findings %}
+            <tr data-href="{{ url_for('devices_bp.host_detail', device_id=f.device_id) }}"
+                title="Open {{ f.ip_address }} to review and resolve this finding">
+              <td>
+                <div class="pw-device">
+                  <a class="pw-device-ip" href="{{ url_for('devices_bp.host_detail', device_id=f.device_id) }}">{{ f.ip_address }}</a>
+                  {% if f.hostname %}<span class="pw-device-host">{{ f.hostname }}</span>{% endif %}
+                </div>
+              </td>
+              <td class="nowrap mono">{{ f.port }}/{{ f.protocol }}</td>
+              <td>{{ severity_chip(f.severity) }}</td>
+              <td class="muted pw-truncate" title="{{ f.reason }}">{{ f.reason }}</td>
+              <td>{{ status_chip(f.status) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ empty('shield', 'No open findings', 'Nothing is listening that is not on an allowlist. Run a scan after adding a device to keep this true.') }}
+      {% endif %}
+    </div>
+
+    <div class="pw-card">
+      <div class="pw-card-head">
+        <div>
+          <h2>Recent scans</h2>
+          <p>Last five runs on this instance</p>
+        </div>
+        <div class="pw-spacer"></div>
+        <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.scans') }}">Scan history</a>
+      </div>
+      {% if recent_scans %}
+      <div class="pw-table-wrap">
+        <table class="pw-table">
+          <thead><tr><th>Run</th><th>Status</th><th>Requested by</th><th class="num">Open ports</th><th>Started</th></tr></thead>
+          <tbody>
+            {% for s in recent_scans %}
+            <tr data-href="{{ url_for('scans_bp.scan_detail', scan_id=s.id) }}" title="Open scan #{{ s.id }}">
+              <td><a class="strong" href="{{ url_for('scans_bp.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a></td>
+              <td>{{ status_chip(s.status) }}</td>
+              <td class="muted">{{ s.username or 'system' }}</td>
+              <td class="num">{{ s.open_ports }}</td>
+              <td class="muted nowrap">{{ s.started_at }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        {{ empty('activity', 'No scans yet', 'Open Scans and run one against an authorized device.') }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="pw-card">
+      <div class="pw-card-head"><h2>Risk breakdown</h2></div>
+      <div class="pw-card-body">
+        <div class="pw-bar-track">
+          <a class="pw-bar-fill high" href="{{ url_for('findings_bp.findings', severity='high') }}"
+             style="width: {{ (severity.high / total_severity * 100)|round(1) }}%"
+             title="{{ severity.high }} open high-severity finding(s) — click to open them"></a>
+          <a class="pw-bar-fill medium" href="{{ url_for('findings_bp.findings', severity='medium') }}"
+             style="width: {{ (severity.medium / total_severity * 100)|round(1) }}%"
+             title="{{ severity.medium }} open medium-severity finding(s) — click to open them"></a>
+          <a class="pw-bar-fill low" href="{{ url_for('findings_bp.findings', severity='low') }}"
+             style="width: {{ (severity.low / total_severity * 100)|round(1) }}%"
+             title="{{ severity.low }} open low-severity finding(s) — click to open them"></a>
+        </div>
+        <div class="pw-legend">
+          <a href="{{ url_for('findings_bp.findings', severity='high') }}"><i class="high"></i>{{ severity.high }} high</a>
+          <a href="{{ url_for('findings_bp.findings', severity='medium') }}"><i class="medium"></i>{{ severity.medium }} medium</a>
+          <a href="{{ url_for('findings_bp.findings', severity='low') }}"><i class="low"></i>{{ severity.low }} low</a>
+        </div>
+        <p class="pw-small pw-muted" style="margin:10px 0 0">Click a band or a count to open those findings.</p>
+        <div class="pw-divider"></div>
+        <p class="pw-small pw-muted" style="margin:0">
+          Severity is derived from the service risk table plus allowlist conformance. There is no numeric exposure score for a device anywhere in PortWatch.
+        </p>
+      </div>
+    </div>
+
+    <div class="pw-card">
+      <div class="pw-card-head"><h2>This host</h2></div>
+      <div class="pw-card-body">
+        <div class="pw-meta-list">
+          <div class="pw-meta-row"><span class="k">Address</span><span class="v mono">{{ network.ip }}</span></div>
+          <div class="pw-meta-row"><span class="k">Subnet</span><span class="v mono">{{ network.subnet }}</span></div>
+          <div class="pw-meta-row"><span class="k">Gateway</span><span class="v mono">{{ network.gateway or 'not found' }}</span></div>
+          <div class="pw-meta-row"><span class="k">Adapter</span><span class="v">{{ network.adapter or 'unknown' }}</span></div>
+          <div class="pw-meta-row"><span class="k">Scan engine</span><span class="v">{{ 'Nmap' if nmap else 'Built-in TCP' }}</span></div>
+        </div>
+        <div class="pw-divider"></div>
+        <a class="pw-btn pw-btn-ghost pw-btn-sm pw-btn-block" href="{{ url_for('scans_bp.discover') }}">{{ icon('radar') }}See who is online</a>
+      </div>
+    </div>
+  </div>
 </div>
 {% endblock %}

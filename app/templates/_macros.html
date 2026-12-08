@@ -1,0 +1,80 @@
+{# Reusable UI pieces. Kept small on purpose: chips, headers, empty states. #}
+
+{% macro icon(name, cls='') -%}
+<svg class="{{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro severity_chip(value) -%}
+<span class="pw-chip pw-chip-{{ value }}"><span class="pw-chip-dot"></span>{{ value|capitalize }}</span>
+{%- endmacro %}
+
+{% macro verdict_chip(value) -%}
+<span class="pw-chip pw-chip-{{ value }}">{{ value|capitalize }}</span>
+{%- endmacro %}
+
+{% macro status_chip(value) -%}
+<span class="pw-chip pw-chip-{{ value }}">{{ value|capitalize }}</span>
+{%- endmacro %}
+
+{% macro auth_chip(state) -%}
+{% if state == 'authorized' %}
+  <span class="pw-chip pw-chip-approved">Authorized</span>
+{% elif state == 'expired' %}
+  <span class="pw-chip pw-chip-medium">Expired</span>
+{% else %}
+  <span class="pw-chip pw-chip-closed">Not authorized</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro page_head(title, subtitle='') -%}
+<div class="pw-page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    {% if subtitle %}<p>{{ subtitle }}</p>{% endif %}
+  </div>
+  <div class="pw-spacer"></div>
+  {% if caller %}{{ caller() }}{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro empty(icon_name, title, text='') -%}
+<div class="pw-empty">
+  {{ icon(icon_name) }}
+  <div class="pw-empty-title">{{ title }}</div>
+  {% if text %}<p>{{ text }}</p>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro alert(kind, message) -%}
+<div class="pw-alert pw-alert-{{ kind }}">{{ message }}</div>
+{%- endmacro %}
+
+{#
+  Pagination. ``p`` is the dict from app.paging.build_pager; ``endpoint`` is the
+  route to link back to; ``anchor`` is an optional fragment (e.g. '#allowlist').
+  The current filters live in ``p.qs`` so paging never drops them.
+#}
+{% macro pager(p, endpoint, anchor='') -%}
+{% if p and p.pages > 1 %}
+<nav class="pw-pager" aria-label="Pagination">
+  <span class="pw-pager-summary">Showing <strong>{{ p.start + 1 }}&ndash;{{ p.end }}</strong> of {{ p.total }}</span>
+  <span class="pw-pager-spacer"></span>
+  <a class="pw-page-btn pw-page-prev {{ 'is-disabled' if not p.has_prev }}"
+     href="{{ url_for(endpoint) }}?{% if p.qs %}{{ p.qs }}&{% endif %}page={{ p.prev_page if p.has_prev else 1 }}{{ anchor }}"
+     {% if not p.has_prev %}tabindex="-1" aria-disabled="true"{% endif %}>{{ icon('chevron') }}<span>Prev</span></a>
+  {% for it in p.numbers %}
+    {% if it is none %}
+      <span class="pw-page-gap" aria-hidden="true">&hellip;</span>
+    {% else %}
+      <a class="pw-page-btn {{ 'is-active' if it == p.page }}"
+         href="{{ url_for(endpoint) }}?{% if p.qs %}{{ p.qs }}&{% endif %}page={{ it }}{{ anchor }}"
+         {% if it == p.page %}aria-current="page"{% endif %}>{{ it }}</a>
+    {% endif %}
+  {% endfor %}
+  <a class="pw-page-btn pw-page-next {{ 'is-disabled' if not p.has_next }}"
+     href="{{ url_for(endpoint) }}?{% if p.qs %}{{ p.qs }}&{% endif %}page={{ p.next_page if p.has_next else p.pages }}{{ anchor }}"
+     {% if not p.has_next %}tabindex="-1" aria-disabled="true"{% endif %}><span>Next</span>{{ icon('chevron') }}</a>
+</nav>
+{% endif %}
+{%- endmacro %}
+

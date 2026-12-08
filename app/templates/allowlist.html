@@ -1,28 +1,330 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, empty, pager %}
+
+{% block title %}Allowlist - PortWatch{% endblock %}
+{% block page_title %}Allowlist{% endblock %}
+{% block page_sub %}The ports each device is supposed to expose{% endblock %}
+
 {% block content %}
-<h1>Allowlist</h1>
-{% if session.get('role_name') == 'Administrator' %}
-<div class="card">
-  <h2>Add Allowlist Entry</h2>
-  <form method="post" action="{{ url_for('allowlist_bp.add_allowlist') }}" class="inline-form">
-    <select name="device_id" required>
-      {% for d in devices %}<option value="{{ d.id }}">{{ d.ip_address }} {{ d.hostname or '' }}</option>{% endfor %}
-    </select>
-    <input type="number" name="port" placeholder="Port" required>
-    <select name="protocol"><option value="tcp">tcp</option><option value="udp">udp</option></select>
-    <input type="text" name="service" placeholder="service (optional)">
-    <button type="submit" class="btn">Add</button>
-  </form>
+<div class="pw-page-head">
+  <div>
+    <h1>Approved ports</h1>
+    <p>Anything open that is not on this list becomes a finding. A listed port that is also a risky service
+       (SMB, RDP, Telnet, VNC) is recorded as a risky-service finding.</p>
+  </div>
+  <div class="pw-spacer"></div>
+  <div class="pw-btn-row">
+    <span class="pw-chip pw-chip-info">{{ total_all }} approved</span>
+    {% if expired_all %}
+    <a class="pw-chip pw-chip-high" href="{{ url_for('allowlist_bp.allowlist', state='expired') }}">{{ expired_all }} expired</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if can_manage %}
+<div class="pw-card">
+  <div class="pw-card-head">
+    <div>
+      <h2>Approve a port</h2>
+      <p>Pick a device, then choose from the ports it was seen listening on — or type your own.</p>
+    </div>
+  </div>
+  <div class="pw-card-body">
+    {% if devices %}
+    <form method="post" action="{{ url_for('allowlist_bp.add_allowlist') }}" class="pw-approve-form" id="al-form">
+      <input type="hidden" name="next" value="{{ back_qs }}">
+
+      <div class="pw-field">
+        <label for="al-device">Device</label>
+        <select id="al-device" name="device_id" class="pw-select" required>
+          {% for d in devices %}
+          <option value="{{ d.id }}">{{ d.ip_address }}{% if d.hostname %} · {{ d.hostname }}{% endif %}{% if d.observed %} ({{ d.observed }} seen){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="pw-field">
+        <label for="al-port">Port <span class="pw-hint">seen on this device</span></label>
+        <select id="al-port" name="port" class="pw-select" required></select>
+      </div>
+      <div class="pw-field pw-field-manual" id="al-port-manual-wrap" hidden>
+        <label for="al-port-manual">Port number</label>
+        <input id="al-port-manual" name="port_manual" type="number" min="1" max="65535"
+               class="pw-input" placeholder="e.g. 8443">
+      </div>
+
+      <div class="pw-field">
+        <label for="al-proto">Protocol</label>
+        <select id="al-proto" name="protocol" class="pw-select">
+          {% for p in protocols %}<option value="{{ p }}">{{ p }}</option>{% endfor %}
+        </select>
+      </div>
+
+      <div class="pw-field">
+        <label for="al-service">Service <span class="pw-hint">optional</span></label>
+        <input id="al-service" name="service" class="pw-input" list="al-service-list" placeholder="https" maxlength="500">
+        <datalist id="al-service-list">
+          {% for s in common_services %}<option value="{{ s }}"></option>{% endfor %}
+        </datalist>
+      </div>
+
+      <div class="pw-field">
+        <label for="al-justification">Justification <span class="pw-hint">why is it needed</span></label>
+        <input id="al-justification" name="justification" class="pw-input" placeholder="Required by the lab web app" maxlength="500">
+      </div>
+
+      <div class="pw-field">
+        <label for="al-expires">Expires</label>
+        <select id="al-expires" name="expires_days" class="pw-select">
+          <option value="">Never</option>
+          <option value="30">In 30 days</option>
+          <option value="90">In 90 days</option>
+          <option value="365">In 1 year</option>
+          <option value="__custom__">Custom&hellip;</option>
+        </select>
+      </div>
+      <div class="pw-field pw-field-manual" id="al-expires-wrap" hidden>
+        <label for="al-expires-custom">Days from today</label>
+        <input id="al-expires-custom" name="expires_days_custom" type="number" min="1"
+               class="pw-input" placeholder="days">
+      </div>
+
+      <div class="pw-field pw-field-submit">
+        <label aria-hidden="true">&nbsp;</label>
+        <button class="pw-btn" type="submit">{{ icon('plus') }}Approve port</button>
+      </div>
+    </form>
+
+    <div class="pw-port-facts" id="al-facts" hidden>
+      <div class="pw-facts-head">
+        <strong id="al-facts-name"></strong>
+        <span class="pw-facts-chips" id="al-facts-chips"></span>
+      </div>
+      <p class="pw-facts-row"><span class="pw-facts-key">What it does</span><span id="al-facts-what"></span></p>
+      <p class="pw-facts-row"><span class="pw-facts-key">Why it matters</span><span id="al-facts-why"></span></p>
+      <p class="pw-facts-row"><span class="pw-facts-key">What to do</span><span id="al-facts-action"></span></p>
+    </div>
+
+    <p class="pw-small pw-muted" style="margin:12px 0 0">
+      Not sure what a port is for? The <a href="{{ url_for('port_reference_bp.port_reference') }}">Port reference</a>
+      explains every service PortWatch knows, with its score.
+    </p>
+    {% else %}
+      <p class="pw-muted pw-small" style="margin:0">Register a device first — the allowlist is per device.</p>
+    {% endif %}
+  </div>
 </div>
 {% endif %}
-<div class="card">
-  <table>
-    <thead><tr><th>Device</th><th>Port</th><th>Proto</th><th>Service</th><th>Allowed By</th></tr></thead>
-    <tbody>
-      {% for e in entries %}
-      <tr><td>{{ e.ip_address }}</td><td>{{ e.port }}</td><td>{{ e.protocol }}</td><td>{{ e.service }}</td><td>{{ e.allowed_by }}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+
+<div class="pw-card" id="allowlist">
+  <div class="pw-card-head pw-card-head-wrap">
+    <form class="pw-filterbar" method="get" action="{{ url_for('allowlist_bp.allowlist') }}">
+      <div class="pw-field pw-field-inline">
+        <label for="al-flt-device">Device</label>
+        <select id="al-flt-device" name="device" class="pw-select pw-select-sm" data-autosubmit>
+          <option value="">All devices</option>
+          {% for d in devices %}
+          <option value="{{ d.id }}" {{ 'selected' if device_id == d.id }}>{{ d.ip_address }}{% if d.hostname %} · {{ d.hostname }}{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="pw-field pw-field-inline">
+        <label for="al-flt-proto">Protocol</label>
+        <select id="al-flt-proto" name="protocol" class="pw-select pw-select-sm" data-autosubmit>
+          <option value="">Any</option>
+          {% for p in protocols %}<option value="{{ p }}" {{ 'selected' if protocol == p }}>{{ p }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="pw-field pw-field-inline">
+        <label for="al-flt-state">Expiry</label>
+        <select id="al-flt-state" name="state" class="pw-select pw-select-sm" data-autosubmit>
+          <option value="">Any</option>
+          <option value="active" {{ 'selected' if state == 'active' }}>Active</option>
+          <option value="expired" {{ 'selected' if state == 'expired' }}>Expired</option>
+        </select>
+      </div>
+      <div class="pw-field pw-field-inline">
+        <label for="al-flt-q">Search</label>
+        <input id="al-flt-q" name="q" class="pw-input pw-input-sm" value="{{ needle }}" placeholder="port, service, note&hellip;" maxlength="500">
+      </div>
+      <div class="pw-field pw-field-inline">
+        <label for="al-flt-per">Rows</label>
+        <select id="al-flt-per" name="per_page" class="pw-select pw-select-sm" data-autosubmit>
+          {% for n in per_page_options %}
+          <option value="{{ n }}" {{ 'selected' if per_page == n }}>{{ n }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="pw-btn pw-btn-sm" type="submit">{{ icon('search') }}Filter</button>
+      {% if device_id or protocol or state or needle %}
+      <a class="pw-filter-clear" href="{{ url_for('allowlist_bp.allowlist') }}">{{ icon('x') }}Clear</a>
+      {% endif %}
+    </form>
+    <div class="pw-spacer"></div>
+    <span class="pw-small pw-muted nowrap">{{ filtered_total }} of {{ total_all }} shown</span>
+  </div>
+
+  {% if entries %}
+  <div class="pw-table-wrap">
+    <table class="pw-table">
+      <thead>
+        <tr>
+          <th>Device</th><th>Port</th><th>Protocol</th>
+          <th class="pw-col-opt">Service</th><th class="pw-col-opt">Justification</th>
+          <th class="pw-col-opt">Approved by</th><th>Expires</th><th class="pw-col-opt">Added</th>
+          {% if can_manage %}<th class="pw-right"></th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td>
+            <div class="pw-device">
+              <a class="pw-device-ip" href="{{ url_for('devices_bp.host_detail', device_id=e.device_id) }}">{{ e.ip_address }}</a>
+              <span class="pw-device-host">{{ e.hostname or 'no hostname' }}</span>
+            </div>
+          </td>
+          <td class="mono strong">{{ e.port }}</td>
+          <td><span class="pw-chip pw-chip-mono">{{ e.protocol }}</span></td>
+          <td class="muted pw-col-opt">{{ e.service or '-' }}</td>
+          <td class="muted pw-truncate pw-col-opt" title="{{ e.justification or '' }}">{{ e.justification or '-' }}</td>
+          <td class="muted pw-col-opt">{{ e.allowed_by or '-' }}</td>
+          <td class="nowrap">
+            {% if e.expires_at %}
+              {% if e.expired %}<span class="pw-chip pw-chip-high">Expired {{ e.expires_at[:10] }}</span>
+              {% else %}<span class="muted">{{ e.expires_at[:10] }}</span>{% endif %}
+            {% else %}<span class="muted">never</span>{% endif %}
+          </td>
+          <td class="muted nowrap pw-col-opt">{{ (e.created_at or '')[:10] }}</td>
+          {% if can_manage %}
+          <td class="pw-right">
+            <form method="post" action="{{ url_for('allowlist_bp.delete_allowlist', entry_id=e.id) }}">
+              <input type="hidden" name="next" value="{{ back_qs }}">
+              <button class="pw-btn pw-btn-danger pw-btn-sm" type="submit"
+                      title="Remove this approved port" aria-label="Remove {{ e.port }}/{{ e.protocol }}">{{ icon('trash') }}</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {{ pager(page_info, 'allowlist_bp.allowlist', '#allowlist') }}
+  {% else %}
+    {{ empty('shield',
+             'Nothing approved yet' if not (device_id or protocol or state or needle) else 'No approved ports match this filter',
+             'With an empty allowlist, every open port on a device becomes an unapproved finding. Start with the ports the device actually needs.' if not (device_id or protocol or state or needle) else 'Clear the filters to see the full list.') }}
+  {% endif %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var deviceSel = document.getElementById('al-device');
+    if (!deviceSel) return;
+    var portSel = document.getElementById('al-port');
+    var manualWrap = document.getElementById('al-port-manual-wrap');
+    var manualInput = document.getElementById('al-port-manual');
+    var serviceInput = document.getElementById('al-service');
+    var protoSel = document.getElementById('al-proto');
+    var expiresSel = document.getElementById('al-expires');
+    var expiresWrap = document.getElementById('al-expires-wrap');
+    var expiresCustom = document.getElementById('al-expires-custom');
+    var portMap = {{ ports_by_device|tojson }};
+    var portFacts = {{ port_facts|tojson }};
+    var factsBox = document.getElementById('al-facts');
+
+    function factsTitle(band) { return band.charAt(0).toUpperCase() + band.slice(1); }
+
+    function lookupFacts() {
+      var key = portSel.value === '__other__' ? (manualInput.value || '') : portSel.value;
+      if (key && portFacts[String(key)]) return portFacts[String(key)];
+      var wanted = (serviceInput.value || '').trim().toLowerCase();
+      if (wanted) {
+        for (var k in portFacts) {
+          if (portFacts[k].service === wanted) return portFacts[k];
+        }
+      }
+      return null;
+    }
+
+    function showFacts() {
+      if (!factsBox) return;
+      var info = lookupFacts();
+      if (!info) { factsBox.hidden = true; return; }
+      document.getElementById('al-facts-name').textContent = info.name + ' - ' + info.risk + '/10 ' + factsTitle(info.band);
+      document.getElementById('al-facts-what').textContent = info.what;
+      document.getElementById('al-facts-why').textContent = info.why;
+      document.getElementById('al-facts-action').textContent = info.action;
+      var chips = document.getElementById('al-facts-chips');
+      chips.innerHTML = '';
+      var c = document.createElement('span');
+      c.className = 'pw-chip pw-chip-' + info.band;
+      c.textContent = info.band.charAt(0).toUpperCase() + info.band.slice(1);
+      chips.appendChild(c);
+      factsBox.hidden = false;
+    }
+
+    function option(value, text, dataset) {
+      var o = document.createElement('option');
+      o.value = value;
+      o.textContent = text;
+      if (dataset) {
+        Object.keys(dataset).forEach(function (k) { o.dataset[k] = dataset[k]; });
+      }
+      return o;
+    }
+
+    function fillPorts() {
+      var list = portMap[deviceSel.value] || [];
+      portSel.innerHTML = '';
+      portSel.appendChild(option('', list.length
+        ? '— pick a port seen here —'
+        : '— no scan yet; pick Other —'));
+      list.forEach(function (p) {
+        var text = p.port + '/' + p.protocol + (p.service ? ' · ' + p.service : '') +
+                   (p.allowed ? ' · already approved' : '');
+        portSel.appendChild(option(String(p.port), text, { service: p.service || '', protocol: p.protocol || 'tcp' }));
+      });
+      portSel.appendChild(option('__other__', 'Other — type a port number...'));
+      syncPort();
+    }
+
+    function syncPort() {
+      var isOther = portSel.value === '__other__';
+      manualWrap.hidden = !isOther;
+      manualInput.required = isOther;
+      if (portSel.value && !isOther) {
+        var opt = portSel.options[portSel.selectedIndex];
+        if (opt && opt.dataset.service !== undefined) serviceInput.value = opt.dataset.service || '';
+        if (opt && opt.dataset.protocol) protoSel.value = opt.dataset.protocol;
+      }
+      showFacts();
+    }
+
+    deviceSel.addEventListener('change', fillPorts);
+    portSel.addEventListener('change', syncPort);
+    manualInput.addEventListener('input', showFacts);
+    serviceInput.addEventListener('input', showFacts);
+    if (expiresSel) {
+      expiresSel.addEventListener('change', function () {
+        var custom = expiresSel.value === '__custom__';
+        expiresWrap.hidden = !custom;
+        expiresCustom.required = custom;
+      });
+    }
+
+    // Filter dropdowns submit on change, so filtering is a selection.
+    var autos = document.querySelectorAll('[data-autosubmit]');
+    for (var a = 0; a < autos.length; a++) {
+      autos[a].addEventListener('change', function () {
+        if (this.form) this.form.submit();
+      });
+    }
+
+    fillPorts();
+  })();
+</script>
 {% endblock %}

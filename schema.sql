@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS users (
   role_id INTEGER NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   active INTEGER NOT NULL DEFAULT 1,
+  -- 1 forces the user to set a new password before the panel opens (FR: forced
+  -- first-login reset). New accounts and admin resets set this; changing the
+  -- password clears it.
+  must_change_password INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (role_id) REFERENCES roles(id)
 );
 
@@ -28,6 +32,8 @@ CREATE TABLE IF NOT EXISTS devices (
   location TEXT,
   criticality INTEGER DEFAULT 1 CHECK(criticality BETWEEN 1 AND 3),
   is_authorized INTEGER NOT NULL DEFAULT 1,
+  asset_tag TEXT,
+  owner TEXT,
   notes TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -51,6 +57,8 @@ CREATE TABLE IF NOT EXISTS allowlist (
   protocol TEXT DEFAULT 'tcp',
   service TEXT,
   allowed_by TEXT,
+  justification TEXT,
+  expires_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE(device_id, port, protocol),
   FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE CASCADE
@@ -120,6 +128,31 @@ CREATE TABLE IF NOT EXISTS audit_log (
   FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL
 );
 
+-- Saved scans that the background scheduler re-runs on an interval.
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  target TEXT NOT NULL,
+  port_spec TEXT NOT NULL DEFAULT 'quick',
+  engine TEXT NOT NULL DEFAULT 'auto',
+  interval_minutes INTEGER NOT NULL DEFAULT 60 CHECK(interval_minutes >= 1),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_run TEXT,
+  created_by INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- Addresses the organization has decided must never be scanned.
+-- A denylisted address is refused by the gate even if it is registered.
+CREATE TABLE IF NOT EXISTS denylist (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_address TEXT NOT NULL,
+  reason TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(ip_address)
+);
+
 -- Helpful indexes
 CREATE INDEX IF NOT EXISTS idx_scan_results_scan_id ON scan_results(scan_id);
 CREATE INDEX IF NOT EXISTS idx_scan_results_ip_port ON scan_results(ip_address, port);
@@ -130,3 +163,15 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_ts ON audit_log(ts);
 CREATE INDEX IF NOT EXISTS idx_devices_ip ON devices(ip_address);
 CREATE INDEX IF NOT EXISTS idx_authorizations_device ON authorizations(device_id);
 CREATE INDEX IF NOT EXISTS idx_allowlist_device ON allowlist(device_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_enabled ON schedules(enabled);
+CREATE INDEX IF NOT EXISTS idx_denylist_ip ON denylist(ip_address);
+
+-- Operator-editable overrides for the service risk table (D-31). The classifier
+-- ships a built-in 1-10 table; a row here replaces the built-in number for one
+-- service without a code change. Loaded into an in-memory cache at startup.
+CREATE TABLE IF NOT EXISTS risk_overrides (
+  service TEXT PRIMARY KEY,
+  risk INTEGER NOT NULL CHECK(risk BETWEEN 0 AND 10),
+  updated_by TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
