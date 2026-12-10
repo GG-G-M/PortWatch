@@ -239,11 +239,19 @@ def main(argv=None) -> int:
     local_url = f"http://127.0.0.1:{port}"
     print()
     print(f"[PortWatch] Local access:   {local_url}")
+    responder = None
     if host == "0.0.0.0":
         lan = _lan_ip()
         if lan:
             print(f"[PortWatch] Network access: http://{lan}:{port}")
-            print("[PortWatch] Open that address on a phone or another PC on this network.")
+            name = (os.environ.get("PORTWATCH_NAME") or "portwatch").strip() or "portwatch"
+            from core import mdns
+            responder = mdns.start(name, lan)
+            if responder is not None:
+                print(f"[PortWatch] Name access:    http://{name}.local:{port}")
+                print("[PortWatch] The name works on iPhone, iPad, Mac and Windows. "
+                      "Some Android browsers cannot use it - use the IP above there.")
+            print("[PortWatch] Open one of those addresses on a phone or another PC on this network.")
         else:
             print("[PortWatch] Network access: (no IPv4 address detected)")
     else:
@@ -273,6 +281,9 @@ def main(argv=None) -> int:
         except EOFError:
             pass
         return 1
+    finally:
+        if responder is not None:
+            responder.stop()
 
     print("\n[PortWatch] Stopped. The database is in:")
     print(f"           {Config.DATABASE}")
