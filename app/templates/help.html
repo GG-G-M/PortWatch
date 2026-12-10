@@ -316,7 +316,10 @@
           <a href="{{ url_for('findings_bp.findings', severity='high') }}">See high-severity findings</a>.</dd>
 
       <dt id="verdict">Verdict</dt>
-      <dd>Approved or unapproved. Findings are only created for problems, so a finding is always unapproved.</dd>
+      <dd>The port's allowlist state, read live. A finding is only raised when the port is <em>not</em>
+          allowed, so a new finding starts <strong>Unapproved</strong>; once you approve the port it
+          reads <strong>Approved</strong> &mdash; the same answer the device page's Allowlist column
+          gives. Remove the port from the allowlist and it goes back to <strong>Unapproved</strong>.</dd>
 
       <dt id="triage">Triage</dt>
       <dd>Acknowledge (seen, still open) or Close (dealt with, with a note). Triage happens on

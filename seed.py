@@ -56,8 +56,9 @@ def seed():
     finally:
         conn.close()
 
-    # Loopback demo target
-    loop = db.add_device('127.0.0.1', hostname='localhost', location='lab')
+    # Loopback demo target. The location is deliberately neutral: this row exists
+    # on every profile, home or hotspot, so it must not claim to be a laboratory.
+    loop = db.add_device('127.0.0.1', hostname='localhost', location='loopback')
     _authorize(db, loop, 'demo')
     db.add_allowlist_entry(loop, 22, 'tcp', 'ssh')
     db.add_allowlist_entry(loop, 80, 'tcp', 'http')

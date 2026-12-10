@@ -1,7 +1,27 @@
 from core.gate import authorize_target, GateError, GATE_REJECTIONS
 from core.parser import parse_nmap_xml
-from core.conformance import check_conformance
+from core.conformance import check_conformance, approved_pairs, display_verdict
 from core.classifier import classify_severity, classify_device
+
+
+def test_display_verdict_uses_the_live_allowlist():
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE allowlist (device_id INT, port INT, protocol TEXT)")
+    conn.execute("INSERT INTO allowlist VALUES (1, 9000, 'tcp')")
+    conn.commit()
+
+    approved = approved_pairs(conn)
+    assert (1, 9000, "tcp") in approved
+
+    allowed = {"device_id": 1, "port": 9000, "protocol": "tcp", "verdict": "unapproved"}
+    assert display_verdict(allowed, approved) == "approved"
+
+    # A finding on a port that is not allowed keeps its stored verdict.
+    other = {"device_id": 1, "port": 9001, "protocol": "tcp", "verdict": "unapproved"}
+    assert display_verdict(other, approved) == "unapproved"
 
 
 def test_full_pipeline_localhost8080():

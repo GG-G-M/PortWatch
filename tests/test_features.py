@@ -431,6 +431,68 @@ def test_approving_a_finding_writes_allowlist_and_closes_it(tmp_path, monkeypatc
     assert "Approved 9000/tcp" in finding["note"]
 
 
+def test_finding_reads_approved_once_its_port_is_allowed(tmp_path, monkeypatch):
+    app, db_path = _app_with_db(tmp_path, monkeypatch, name="verdict.db")
+    _seed_findings(db_path, 1)                    # port 9000, stored verdict 'unapproved'
+    db = DB(db_path)
+    client = _admin_client(app)
+
+    # Before the port is allowed, the finding reads unapproved.
+    before = client.get("/findings").get_data(as_text=True)
+    assert 'pw-chip-unapproved">Unapproved' in before
+
+    # Allow the port the way the allowlist page would, without touching the finding.
+    db.add_allowlist_entry(1, 9000, "tcp", "myservice", allowed_by="admin")
+
+    after = client.get("/findings").get_data(as_text=True)
+    assert 'pw-chip-approved">Approved' in after
+    assert 'pw-chip-unapproved">Unapproved' not in after
+
+    # The stored row is untouched - only the display is live.
+    conn = db.connect()
+    try:
+        stored = conn.execute("SELECT verdict FROM findings").fetchone()["verdict"]
+    finally:
+        conn.close()
+    assert stored == "unapproved"
+
+
+def test_finding_verdict_returns_to_unapproved_when_the_port_is_removed(tmp_path, monkeypatch):
+    app, db_path = _app_with_db(tmp_path, monkeypatch, name="verdict2.db")
+    _seed_findings(db_path, 1)
+    db = DB(db_path)
+    client = _admin_client(app)
+
+    db.add_allowlist_entry(1, 9000, "tcp", "myservice", allowed_by="admin")
+    assert 'pw-chip-approved">Approved' in client.get("/findings").get_data(as_text=True)
+
+    conn = db.connect()
+    try:
+        conn.execute("DELETE FROM allowlist WHERE device_id = 1 AND port = 9000")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert 'pw-chip-unapproved">Unapproved' in client.get("/findings").get_data(as_text=True)
+
+
+def test_findings_csv_and_print_carry_the_live_verdict(tmp_path, monkeypatch):
+    import csv
+    import io
+
+    app, db_path = _app_with_db(tmp_path, monkeypatch, name="verdict_csv.db")
+    _seed_findings(db_path, 1)
+    DB(db_path).add_allowlist_entry(1, 9000, "tcp", "myservice", allowed_by="admin")
+    client = _admin_client(app)
+
+    csv_text = client.get("/reports/findings.csv").get_data(as_text=True)
+    rows = list(csv.DictReader(io.StringIO(csv_text)))
+    assert rows and rows[0]["port"] == "9000" and rows[0]["verdict"] == "approved"
+
+    printed = client.get("/reports/print").get_data(as_text=True)
+    assert "<td>approved</td>" in printed
+
+
 def test_allowlist_offers_scanned_ports_plus_manual_entry(tmp_path, monkeypatch):
     app, db_path = _app_with_db(tmp_path, monkeypatch)
     _seed_findings(db_path, 1)

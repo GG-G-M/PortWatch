@@ -40,3 +40,33 @@ def check_conformance(ip: str, port: int, service: str, allowlist: Dict[str, Any
         "is_risky": is_risky,
         "verdict": verdict,
     }
+
+
+def approved_pairs(conn) -> set:
+    """Every (device_id, port, protocol) currently on some device's allowlist.
+
+    A finding is only ever written for a port that was *not* allowed, so its
+    stored verdict is always 'unapproved'. Reading the allowlist at render time
+    lets the findings page show the current state instead - the same answer the
+    device page's Allowlist column gives - so a finding whose port has since
+    been approved reads 'approved'.
+    """
+    return {
+        (row["device_id"], row["port"], row["protocol"])
+        for row in conn.execute(
+            "SELECT device_id, port, protocol FROM allowlist"
+        ).fetchall()
+    }
+
+
+def display_verdict(finding, approved) -> str:
+    """The verdict to show for a finding.
+
+    'approved' when the finding's port is on the device's allowlist now,
+    otherwise the verdict recorded at scan time. Removing the port from the
+    allowlist returns it to 'unapproved' - the two pages never drift.
+    """
+    key = (finding.get("device_id"), finding.get("port"), finding.get("protocol"))
+    if key in approved:
+        return "approved"
+    return finding.get("verdict") or "unapproved"

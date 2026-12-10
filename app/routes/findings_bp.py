@@ -4,6 +4,7 @@ from app.auth import login_required, role_required, get_current_user, safe_next
 from app.paging import build_pager, clean_page, clean_per_page, query_string, PER_PAGE_OPTIONS
 from app.routes.allowlist_bp import expiry_from_days
 from core import portinfo
+from core.conformance import approved_pairs, display_verdict
 from core.db import DB
 from core.portscan import service_for
 from config import Config
@@ -98,6 +99,9 @@ def findings():
             "SELECT DISTINCT d.id, d.ip_address, d.hostname FROM findings f "
             "JOIN devices d ON d.id = f.device_id ORDER BY d.ip_address"
         ).fetchall()]
+        # Ports allowed *now*, so a finding whose port has since been approved
+        # reads 'approved' - the same answer the device page shows.
+        approved = approved_pairs(conn)
     finally:
         conn.close()
 
@@ -108,6 +112,7 @@ def findings():
         name = row.get("service") or service_for(row.get("port")) or "unknown"
         row["service"] = name
         row["info"] = portinfo.port_info(name, row.get("port"), row.get("protocol"))
+        row["verdict"] = display_verdict(row, approved)
 
     page_info = build_pager(page, per_page, total, qs=query_string(
         severity=severity, status=status, device=device_id, per_page=per_page))
