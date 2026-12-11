@@ -14,10 +14,11 @@
 </div>
 
 {% if can_manage %}
-<div class="pw-card">
-  <div class="pw-card-head">
+<details class="pw-card pw-collapsible">
+  <summary class="pw-card-head">
     <div><h2>Add a device</h2><p>Register it and optionally authorize it in the same step</p></div>
-  </div>
+    <span class="pw-collapse-mark" aria-hidden="true">{{ icon('chevron') }}</span>
+  </summary>
   <div class="pw-card-body">
     <form method="post" action="{{ url_for('devices_bp.add_device') }}">
       <div class="pw-field-row">
@@ -76,7 +77,7 @@
       <button class="pw-btn" type="submit">{{ icon('plus') }}Add device</button>
     </form>
   </div>
-</div>
+</details>
 {% endif %}
 
 <div class="pw-card">
@@ -94,7 +95,7 @@
       </thead>
       <tbody>
         {% for d in devices %}
-        <tr>
+        <tr{% if can_manage %} data-device='{{ {"id": d.id, "ip": d.ip_address, "hostname": d.hostname or "", "location": d.location or "", "criticality": d.criticality, "asset_tag": d.asset_tag or "", "owner": d.owner or "", "mac": d.mac_address or ""}|tojson }}'{% endif %}>
           <td>
             <div class="pw-device">
               <a class="pw-device-ip" href="{{ url_for('devices_bp.host_detail', device_id=d.id) }}">{{ d.ip_address }}</a>
@@ -111,6 +112,7 @@
             <div class="pw-btn-row" style="justify-content:flex-end">
               <a class="pw-btn pw-btn-ghost pw-btn-sm" href="{{ url_for('scans_bp.scans') }}">Scan</a>
               {% if can_manage %}
+                <button class="pw-btn pw-btn-ghost pw-btn-sm" type="button" data-edit>{{ icon('edit') }}Edit</button>
                 {% if d.auth_state == 'authorized' %}
                 <form method="post" action="{{ url_for('devices_bp.revoke_device', device_id=d.id) }}">
                   <button class="pw-btn pw-btn-danger pw-btn-sm" type="submit">Revoke</button>
@@ -188,4 +190,133 @@
     <div class="pw-card-body"><p class="pw-small pw-muted" style="margin:0">No addresses are denylisted.</p></div>
   {% endif %}
 </div>
+{% endblock %}
+
+{% block modals %}
+{% if can_manage %}
+<!-- One edit sheet. The row carries its data-device JSON; this fills the form. -->
+<div class="pw-modal" id="pw-edit-modal" aria-hidden="true"
+     data-edit-url="{{ url_for('devices_bp.edit_device', device_id=999999999) }}">
+  <div class="pw-modal-backdrop" data-close></div>
+  <form class="pw-modal-panel" method="post" id="pw-edit-form" action="#"
+        role="dialog" aria-modal="true" aria-labelledby="pw-edit-title">
+    <div class="pw-modal-head">
+      <div>
+        <h2 id="pw-edit-title">Edit device</h2>
+        <p id="pw-edit-sub"></p>
+      </div>
+      <button class="pw-modal-x" type="button" data-close aria-label="Close">{{ icon('x') }}</button>
+    </div>
+
+    <div class="pw-modal-body">
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="edit_hostname">Hostname <span class="pw-hint">optional</span></label>
+          <input id="edit_hostname" name="hostname" class="pw-input" placeholder="LAB-PC-02" maxlength="500">
+        </div>
+        <div class="pw-field">
+          <label for="edit_location">Location</label>
+          <input id="edit_location" name="location" class="pw-input" placeholder="Lab 1 / row B" maxlength="500">
+        </div>
+      </div>
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="edit_criticality">Criticality</label>
+          <select id="edit_criticality" name="criticality" class="pw-select">
+            <option value="1">1 - low</option>
+            <option value="2">2 - medium</option>
+            <option value="3">3 - high</option>
+          </select>
+        </div>
+        <div class="pw-field">
+          <label for="edit_asset_tag">Asset tag <span class="pw-hint">optional</span></label>
+          <input id="edit_asset_tag" name="asset_tag" class="pw-input mono" placeholder="IT-0042" maxlength="500">
+        </div>
+      </div>
+      <div class="pw-field-row">
+        <div class="pw-field">
+          <label for="edit_owner">Owner <span class="pw-hint">optional</span></label>
+          <input id="edit_owner" name="owner" class="pw-input" placeholder="Lab supervisor" maxlength="500">
+        </div>
+        <div class="pw-field">
+          <label for="edit_mac">MAC address <span class="pw-hint">optional</span></label>
+          <input id="edit_mac" name="mac_address" class="pw-input mono" placeholder="aa:bb:cc:dd:ee:ff" maxlength="500">
+        </div>
+      </div>
+      <p class="pw-small pw-muted" style="margin:0">The IP address is this device's identity and is not changed here.</p>
+    </div>
+
+    <div class="pw-modal-foot">
+      <div class="pw-btn-row" style="justify-content:flex-end">
+        <button class="pw-btn pw-btn-ghost" type="button" data-close>Cancel</button>
+        <button class="pw-btn" type="submit">Save changes</button>
+      </div>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var modal = document.getElementById('pw-edit-modal');
+    if (!modal) return;
+    var form = document.getElementById('pw-edit-form');
+    var sub = document.getElementById('pw-edit-sub');
+    var tpl = modal.getAttribute('data-edit-url');
+    var SENTINEL = '999999999';
+    var fields = {
+      hostname: document.getElementById('edit_hostname'),
+      location: document.getElementById('edit_location'),
+      criticality: document.getElementById('edit_criticality'),
+      asset_tag: document.getElementById('edit_asset_tag'),
+      owner: document.getElementById('edit_owner'),
+      mac_address: document.getElementById('edit_mac')
+    };
+    var lastFocus = null;
+
+    function open(data) {
+      lastFocus = document.activeElement;
+      sub.textContent = data.ip;
+      form.action = tpl.replace(SENTINEL, data.id);
+      fields.hostname.value = data.hostname || '';
+      fields.location.value = data.location || '';
+      fields.criticality.value = String(data.criticality || 1);
+      fields.asset_tag.value = data.asset_tag || '';
+      fields.owner.value = data.owner || '';
+      fields.mac_address.value = data.mac || '';
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('pw-modal-open');
+      fields.hostname.focus();
+    }
+
+    function close() {
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('pw-modal-open');
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+
+    var buttons = document.querySelectorAll('[data-edit]');
+    for (var i = 0; i < buttons.length; i++) {
+      (function (btn) {
+        btn.addEventListener('click', function (e) {
+          e.preventDefault();
+          var tr = btn.closest('tr');
+          if (tr && tr.getAttribute('data-device')) {
+            open(JSON.parse(tr.getAttribute('data-device')));
+          }
+        });
+      })(buttons[i]);
+    }
+
+    var closers = modal.querySelectorAll('[data-close]');
+    for (var c = 0; c < closers.length; c++) closers[c].addEventListener('click', close);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modal.classList.contains('is-open')) close();
+    });
+  })();
+</script>
 {% endblock %}

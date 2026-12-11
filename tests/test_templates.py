@@ -158,3 +158,170 @@ def test_allowlist_form_offers_the_live_preview():
     html = client.get("/allowlist").get_data(as_text=True)
     assert "pw-port-facts" in html
     assert '"3389"' in html  # key in the port facts map the preview reads
+
+
+# --------------------------------------------------------------------------
+# Discover -> bulk "Register + authorize"
+# --------------------------------------------------------------------------
+_BULK_INFO = {"ip": "172.31.77.4", "subnet": "172.31.77.0/24", "prefix": 24,
+              "gateway": "172.31.77.1", "adapter": "Wi-Fi", "wireless": True,
+              "virtual": False, "ssid": "Home", "platform": "windows"}
+
+
+def _fake_discovery(hosts):
+    """A discovery result shaped like the real one, with the hosts we pass in."""
+    info = _BULK_INFO
+    result = {
+        "ok": True, "network": "172.31.77.0/24", "hosts": hosts, "warnings": [],
+        "duration": 0.2, "arp_count": len(hosts), "tcp_count": 0, "nmap_count": 0,
+        "nmap": False, "nmap_version": "", "npcap": False, "engines": ["arp"],
+        "checklist": discovery.network_checklist(info),
+    }
+    result.update({k: info[k] for k in ("ip", "gateway", "adapter", "subnet",
+                                        "platform", "ssid", "wireless", "virtual")})
+    return result
+
+
+def _host(ip, mac="aa:bb:cc:dd:ee:00"):
+    return {"ip": ip, "hostname": "", "mac": mac, "methods": ["arp"],
+            "reason": "arp-response", "open_ports": [],
+            "is_self": False, "is_gateway": False}
+
+
+def test_discover_page_offers_bulk_selection(monkeypatch):
+    app = create_app()
+    app.config["TESTING"] = True
+    db = DB(app.config["DATABASE"])
+    # One host is already registered + authorized, one is brand new.
+    done_id = db.add_device("172.31.77.10")
+    db.add_authorization(done_id, authorized_by="tests", reason="fixture")
+
+    monkeypatch.setattr(netinfo, "interface_info", lambda prefix=None: dict(_BULK_INFO))
+    monkeypatch.setattr(discovery, "nmap_path", lambda: None)
+    monkeypatch.setattr(discovery, "discover",
+                        lambda network=None, deep=False, progress=None:
+                        _fake_discovery([_host("172.31.77.10"), _host("172.31.77.11")]))
+
+    client = _admin_client(app)
+    html = client.post("/discover", data={"network": "172.31.77.0/24",
+                                          "csrf_token": "known"}).get_data(as_text=True)
+
+    assert 'id="bulk-form"' in html
+    assert 'id="bulk-all"' in html
+    assert "Register + authorize selected" in html
+    # Only the not-yet-authorized host gets a checkbox.
+    assert 'name="selected" value="172.31.77.11"' in html
+    assert 'name="selected" value="172.31.77.10"' not in html
+
+
+def test_bulk_register_authorizes_every_selected_host():
+    app = create_app()
+    app.config["TESTING"] = True
+    client = _admin_client(app)
+
+    resp = client.post("/discover/register-bulk", data={
+        "selected": ["172.31.77.20", "172.31.77.21"],
+        "mac__172.31.77.20": "aa:bb:cc:00:00:20",
+        "host__172.31.77.20": "alpha",
+        "csrf_token": "known",
+    })
+    assert resp.status_code == 302
+
+    db = DB(app.config["DATABASE"])
+    devices = {d["ip_address"]: d for d in db.list_devices()}
+    assert devices["172.31.77.20"]["authorization_count"] == 1
+    assert devices["172.31.77.21"]["authorization_count"] == 1
+    # The MAC/hostname carried through from the checkbox row.
+    assert db.get_device_by_ip("172.31.77.20")["hostname"] == "alpha"
+
+
+def test_bulk_register_skips_already_authorized_hosts():
+    app = create_app()
+    app.config["TESTING"] = True
+    db = DB(app.config["DATABASE"])
+    done_id = db.add_device("172.31.77.30")
+    db.add_authorization(done_id, authorized_by="tests", reason="fixture")
+
+    client = _admin_client(app)
+    client.post("/discover/register-bulk", data={
+        "selected": ["172.31.77.30", "172.31.77.31"],
+        "csrf_token": "known",
+    })
+
+    devices = {d["ip_address"]: d for d in db.list_devices()}
+    assert devices["172.31.77.30"]["authorization_count"] == 1   # not doubled
+    assert devices["172.31.77.31"]["authorization_count"] == 1   # newly added
+
+
+def test_bulk_register_is_administrator_only():
+    app = create_app()
+    app.config["TESTING"] = True
+    analyst = _client_for(app, "bulk-analyst", "Lab Technician / Security Analyst")
+
+    resp = analyst.post("/discover/register-bulk", data={
+        "selected": ["172.31.77.40"], "csrf_token": "known"})
+    assert resp.status_code == 403
+
+    db = DB(app.config["DATABASE"])
+    assert db.get_device_by_ip("172.31.77.40") is None
+
+
+# --------------------------------------------------------------------------
+# Devices page: collapsible add card + per-row edit
+# --------------------------------------------------------------------------
+def test_devices_page_collapses_the_add_card_and_offers_edit():
+    app = create_app()
+    app.config["TESTING"] = True
+    db = DB(app.config["DATABASE"])
+    db.add_device("172.31.88.5", hostname="lab-pc", location="Lab 2",
+                  criticality=2, asset_tag="IT-9", owner="Ops",
+                  mac_address="aa:bb:cc:00:00:09")
+
+    client = _admin_client(app)
+    html = client.get("/devices").get_data(as_text=True)
+
+    # The Add card is a collapsed <details> (no `open`), toggled by its summary.
+    assert "pw-card pw-collapsible" in html
+    assert "<details class=\"pw-card pw-collapsible\">" in html
+    assert "pw-collapse-mark" in html
+    # Each row offers an Edit action and carries its data for the sheet.
+    assert "data-edit" in html
+    assert "data-device='" in html
+    assert 'id="pw-edit-modal"' in html
+    assert "172.31.88.5" in html
+
+
+def test_device_edit_updates_the_descriptive_fields():
+    app = create_app()
+    app.config["TESTING"] = True
+    db = DB(app.config["DATABASE"])
+    dev_id = db.add_device("172.31.88.6", hostname="before", notes="keep me")
+
+    client = _admin_client(app)
+    resp = client.post(f"/devices/{dev_id}/edit", data={
+        "hostname": "after", "location": "Lab 7", "criticality": "3",
+        "asset_tag": "IT-77", "owner": "Gil", "mac_address": "de:ad:be:ef:00:01",
+        "csrf_token": "known"})
+    assert resp.status_code == 302
+
+    d = db.get_device_by_ip("172.31.88.6")
+    assert d["hostname"] == "after"
+    assert d["location"] == "Lab 7"
+    assert d["criticality"] == 3
+    assert d["asset_tag"] == "IT-77"
+    assert d["owner"] == "Gil"
+    assert d["mac_address"] == "de:ad:be:ef:00:01"
+    assert d["notes"] == "keep me"   # untouched by the edit form
+
+
+def test_device_edit_is_administrator_only():
+    app = create_app()
+    app.config["TESTING"] = True
+    db = DB(app.config["DATABASE"])
+    dev_id = db.add_device("172.31.88.7", hostname="keep")
+
+    analyst = _client_for(app, "edit-analyst", "Lab Technician / Security Analyst")
+    resp = analyst.post(f"/devices/{dev_id}/edit", data={
+        "hostname": "changed", "csrf_token": "known"})
+    assert resp.status_code == 403
+    assert db.get_device_by_ip("172.31.88.7")["hostname"] == "keep"

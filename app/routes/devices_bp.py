@@ -190,6 +190,46 @@ def add_device():
     return redirect(url_for('devices_bp.devices'))
 
 
+@devices_bp.route('/devices/<int:device_id>/edit', methods=['POST'])
+@login_required
+@role_required('Administrator')
+def edit_device(device_id):
+    """Edit a registered device's descriptive fields.
+
+    The IP address is the device's identity and is deliberately not editable
+    here. Notes are not on the form, so they are carried through unchanged.
+    """
+    db = DB(Config.DATABASE)
+    conn = db.connect()
+    try:
+        row = conn.execute('SELECT * FROM devices WHERE id = ?', (device_id,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        flash('Device not found.', 'danger')
+        return redirect(url_for('devices_bp.devices'))
+
+    try:
+        criticality = max(1, min(3, int(request.form.get('criticality', '1'))))
+    except ValueError:
+        criticality = 1
+
+    db.update_device(
+        device_id,
+        hostname=request.form.get('hostname', '').strip(),
+        location=request.form.get('location', '').strip(),
+        criticality=criticality,
+        notes=row['notes'] or '',
+        mac_address=request.form.get('mac_address', '').strip(),
+        asset_tag=request.form.get('asset_tag', '').strip(),
+        owner=request.form.get('owner', '').strip(),
+    )
+    db.log_audit('DEVICE_UPDATE', target_ip=row['ip_address'], actor_id=session.get('user_id'),
+                 details={'device_id': device_id})
+    flash(f"{row['ip_address']} updated.", 'success')
+    return redirect(url_for('devices_bp.devices'))
+
+
 @devices_bp.route('/devices/<int:device_id>/authorize', methods=['POST'])
 @login_required
 @role_required('Administrator')

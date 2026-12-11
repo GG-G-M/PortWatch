@@ -311,6 +311,7 @@ def discover():
         'info': discovery.netinfo.interface_info(),
         'nmap': discovery.nmap_path(),
         'can_scan': session.get('role_name') in CAN_SCAN,
+        'can_admin': session.get('role_name') == 'Administrator',
     }
 
     if request.method == 'POST':
@@ -355,6 +356,54 @@ def register_discovered():
     db.log_audit('DEVICE_REGISTER', target_ip=ip, actor_id=session.get('user_id'),
                  details={'device_id': device_id, 'source': 'discovery'})
     flash(f'{ip} registered{" and authorized" if request.form.get("authorize") else ""}.', 'success')
+    return redirect(url_for('scans_bp.discover'))
+
+
+@scans_bp.route('/discover/register-bulk', methods=['POST'])
+@login_required
+@role_required('Administrator')
+def register_discovered_bulk():
+    """Register + authorize every host ticked on the discover page.
+
+    The single-row button posts one host; this takes the whole selection so a
+    sweep that finds twenty devices is one action instead of twenty. Registering
+    is idempotent (``add_device`` is INSERT OR IGNORE), and a host that already
+    has a live authorization is skipped rather than authorized twice.
+    """
+    ips = request.form.getlist('selected')
+    if not ips:
+        flash('Nothing selected - tick the hosts you want to register.', 'warning')
+        return redirect(url_for('scans_bp.discover'))
+
+    db = DB(Config.DATABASE)
+    registered = {d['ip_address']: d for d in db.list_devices()}
+    actor = session.get('user_id')
+    fresh = already = 0
+    handled = set()
+    for raw_ip in ips:
+        ip = raw_ip.strip()
+        if not ip or ip in handled:
+            continue
+        handled.add(ip)
+        existing = registered.get(ip)
+        if existing and existing.get('authorization_count'):
+            already += 1
+            continue
+        mac = request.form.get('mac__' + ip, '').strip()
+        hostname = request.form.get('host__' + ip, '').strip()
+        device_id = db.add_device(ip, hostname=hostname, location='discovered', mac_address=mac)
+        db.add_authorization(device_id, authorized_by=session.get('username', ''),
+                             reason='Registered from discovery', expires_at='2099-12-31T23:59:59Z')
+        db.log_audit('DEVICE_REGISTER', target_ip=ip, actor_id=actor,
+                     details={'device_id': device_id, 'source': 'discovery-bulk'})
+        fresh += 1
+
+    parts = []
+    if fresh:
+        parts.append(f'Registered and authorized {fresh} host{"s" if fresh != 1 else ""}')
+    if already:
+        parts.append(f'skipped {already} already authorized')
+    flash(('; '.join(parts) or 'Nothing to do') + '.', 'success' if fresh else 'warning')
     return redirect(url_for('scans_bp.discover'))
 
 

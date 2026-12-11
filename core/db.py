@@ -152,13 +152,16 @@ class DB:
             conn.close()
 
     def update_device(self, device_id: int, hostname: str = "", location: str = "",
-                      criticality: int = 1, notes: str = "") -> None:
+                      criticality: int = 1, notes: str = "", mac_address: str = "",
+                      asset_tag: str = "", owner: str = "") -> None:
         conn = self.connect()
         try:
             conn.execute(
                 "UPDATE devices SET hostname = ?, location = ?, criticality = ?, notes = ?, "
+                "mac_address = ?, asset_tag = ?, owner = ?, "
                 "updated_at = datetime('now') WHERE id = ?",
-                (hostname, location, criticality, notes, device_id),
+                (hostname, location, criticality, notes,
+                 mac_address or None, asset_tag or None, owner or None, device_id),
             )
             conn.commit()
         finally:

@@ -131,17 +131,37 @@
           <h2>Discovered hosts</h2>
           <p>Register a host to make it scannable, then authorize it to pass the gate.</p>
         </div>
+        {% if can_admin and result.hosts %}
+        <span class="pw-spacer"></span>
+        <form method="post" action="{{ url_for('scans_bp.register_discovered_bulk') }}" id="bulk-form">
+          <button class="pw-btn pw-btn-sm pw-bulk-btn" type="submit" id="bulk-btn" disabled>
+            Register + authorize selected
+          </button>
+        </form>
+        {% endif %}
       </div>
 
       {% if result.hosts %}
       <div class="pw-table-wrap">
         <table class="pw-table">
           <thead>
-            <tr><th>Address</th><th>Hostname</th><th>MAC</th><th>Found by</th><th>Port hints</th><th>Status</th><th class="pw-right">Action</th></tr>
+            <tr>
+              {% if can_admin %}<th class="pw-pick"><input type="checkbox" id="bulk-all" aria-label="Select all hosts" title="Select all"></th>{% endif %}
+              <th>Address</th><th>Hostname</th><th>MAC</th><th>Found by</th><th>Port hints</th><th>Status</th><th class="pw-right">Action</th>
+            </tr>
           </thead>
           <tbody>
             {% for host in result.hosts %}
             <tr>
+              {% if can_admin %}
+              <td class="pw-pick">
+                {% if not host.authorized %}
+                <input type="checkbox" class="pw-row-check" form="bulk-form" name="selected" value="{{ host.ip }}" aria-label="Select {{ host.ip }}">
+                <input type="hidden" form="bulk-form" name="mac__{{ host.ip }}" value="{{ host.mac or '' }}">
+                <input type="hidden" form="bulk-form" name="host__{{ host.ip }}" value="{{ host.hostname or '' }}">
+                {% endif %}
+              </td>
+              {% endif %}
               <td>
                 <div class="pw-device">
                   <span class="pw-device-ip">{{ host.ip }}
@@ -239,6 +259,35 @@
       if (btn) btn.disabled = true;
       if (label) label.textContent = 'Scanning...';
     });
+  })();
+
+  // Select-all + live count for "Register + authorize selected".
+  (function () {
+    var all = document.getElementById('bulk-all');
+    var btn = document.getElementById('bulk-btn');
+    var rows = Array.prototype.slice.call(document.querySelectorAll('.pw-row-check'));
+    if (!btn || !rows.length) return;
+
+    function sync() {
+      var n = rows.filter(function (c) { return c.checked; }).length;
+      btn.disabled = n === 0;
+      btn.textContent = n
+        ? 'Register + authorize selected (' + n + ')'
+        : 'Register + authorize selected';
+      if (all) {
+        all.checked = n === rows.length;
+        all.indeterminate = n > 0 && n < rows.length;
+      }
+    }
+
+    if (all) {
+      all.addEventListener('change', function () {
+        rows.forEach(function (c) { c.checked = all.checked; });
+        sync();
+      });
+    }
+    rows.forEach(function (c) { c.addEventListener('change', sync); });
+    sync();
   })();
 </script>
 {% endblock %}

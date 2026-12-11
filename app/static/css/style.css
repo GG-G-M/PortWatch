@@ -243,6 +243,29 @@ code, .mono {
 .pw-card-body.flush { padding: 0; }
 .pw-card-foot { padding: 12px 20px; border-top: 1px solid var(--pw-border-soft); background: #fbfdff; }
 
+/* A card that folds away. The header becomes the toggle; the chevron turns to
+   point down while it is open. Closed = no bottom border, so the header sits
+   flush inside the rounded card. */
+.pw-card.pw-collapsible > summary.pw-card-head {
+  display: flex; cursor: pointer; user-select: none;
+  list-style: none; border-bottom: none;
+}
+.pw-card.pw-collapsible > summary.pw-card-head::-webkit-details-marker { display: none; }
+.pw-card.pw-collapsible > summary.pw-card-head:hover { background: #f8fbfe; }
+.pw-card.pw-collapsible > summary.pw-card-head:focus-visible {
+  outline: none; box-shadow: inset 0 0 0 2px var(--pw-primary);
+}
+.pw-card.pw-collapsible[open] > summary.pw-card-head {
+  border-bottom: 1px solid var(--pw-border-soft);
+}
+.pw-collapse-mark {
+  margin-left: auto; flex-shrink: 0; display: inline-flex;
+  color: var(--pw-text-soft);
+  transition: transform .18s var(--pw-ease);
+}
+.pw-collapse-mark svg { width: 16px; height: 16px; }
+.pw-card.pw-collapsible[open] .pw-collapse-mark { transform: rotate(90deg); }
+
 .pw-page-head {
   display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap;
   margin-bottom: 20px;
@@ -311,6 +334,13 @@ table.pw-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .pw-table .nowrap { white-space: nowrap; }
 .pw-table .muted { color: var(--pw-text-muted); }
 .pw-table .strong { font-weight: 600; }
+/* Selection column on /discover: narrow, centred boxes for register + authorize. */
+.pw-table .pw-pick { width: 34px; text-align: center; }
+.pw-table .pw-pick input[type="checkbox"] {
+  width: 15px; height: 15px; margin: 0; vertical-align: middle;
+  accent-color: var(--pw-primary); cursor: pointer;
+}
+.pw-bulk-btn:disabled { opacity: .5; cursor: not-allowed; }
 
 .pw-device { display: flex; flex-direction: column; gap: 2px; }
 .pw-device-ip { font-family: "Cascadia Mono", Consolas, monospace; font-weight: 600; font-size: 13px; }
