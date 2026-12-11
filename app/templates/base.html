@@ -43,6 +43,7 @@
   <symbol id="i-key" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="12" r="4"/><path d="M12 12h9"/><path d="M17 12v4M20 12v3"/></symbol>
   <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
   <symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h5l1.5 2h5L16 13h5"/><path d="M5 5h14l2 8v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5l2-8Z"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3"/><path d="M17 21h3"/><path d="M14 21h.01"/></symbol>
 </svg>
 
 <div class="pw-shell">
@@ -124,6 +125,11 @@
         </span>
       </a>
       {% endif %}
+      <button class="pw-topbar-chip pw-share-chip" type="button" id="pw-share-btn"
+              aria-label="Share PortWatch: show a QR code to open it on a phone">
+        {{ icon('qr') }}
+        <span>Share</span>
+      </button>
     </header>
 
     <main class="pw-content">
@@ -149,6 +155,49 @@
    animation whose transform would otherwise become the containing block for
    position: fixed. #}
 {% block modals %}{% endblock %}
+
+{# The Share sheet lives on every page. It sits OUTSIDE the modals block so a
+   child template that defines its own modals cannot remove it. #}
+<div class="pw-modal" id="pw-share-modal" aria-hidden="true">
+  <div class="pw-modal-backdrop" data-share-close></div>
+  <div class="pw-modal-panel" role="dialog" aria-modal="true" aria-labelledby="pw-share-title">
+    <div class="pw-modal-head">
+      <div>
+        <h2 id="pw-share-title">Open PortWatch on your phone</h2>
+        <p>Point the phone camera at the code - no need to type the address.</p>
+      </div>
+      <button class="pw-modal-x" type="button" data-share-close aria-label="Close">{{ icon('x') }}</button>
+    </div>
+
+    <div class="pw-modal-body">
+      {% if share.lan and share.url %}
+      <div class="pw-share-qr" id="pw-qr-target" data-url="{{ share.url }}">
+        <span class="pw-share-fallback">{{ share.url }}</span>
+      </div>
+      <p class="pw-share-url">
+        <span class="mono" id="pw-share-url">{{ share.url }}</span>
+        <button class="pw-btn pw-btn-ghost pw-btn-sm" type="button" id="pw-share-copy">{{ icon('clipboard') }}Copy</button>
+      </p>
+      <p class="pw-small pw-muted" style="text-align:center;margin:0">
+        Keep the phone on the same Wi-Fi - not mobile data. iPhone, iPad and Mac can also use
+        <span class="mono">http://portwatch.local:{{ share.port }}</span>; most Android browsers
+        cannot resolve a <span class="mono">.local</span> name, so use the code above there.
+      </p>
+      {% else %}
+      <div class="pw-alert pw-alert-warning">
+        {{ icon('alert') }}
+        <div>
+          <strong>LAN access is off, so a phone cannot reach this copy yet.</strong>
+          <p class="pw-small" style="margin:6px 0 0">Close PortWatch and start it in LAN mode (in
+          this folder), then reopen this dialog:</p>
+        </div>
+      </div>
+      <pre class="pw-share-cmd">set BIND_HOST=0.0.0.0
+PortWatch.exe</pre>
+      {% endif %}
+    </div>
+  </div>
+</div>
 
 <script>
   (function () {
@@ -197,6 +246,74 @@
           if (e.key === 'Enter') window.location.href = row.getAttribute('data-href');
         });
       })(linkRows[r]);
+    }
+  })();
+</script>
+<script src="{{ url_for('static', filename='js/qrcode.js') }}"></script>
+<script>
+  // Share / QR sheet. The code is rendered once, on first open, from the URL
+  // the server put on the target (the machine's LAN address, not the browser's).
+  (function () {
+    var modal = document.getElementById('pw-share-modal');
+    var btn = document.getElementById('pw-share-btn');
+    if (!modal || !btn) return;
+    var target = document.getElementById('pw-qr-target');
+    var urlEl = document.getElementById('pw-share-url');
+    var built = false;
+
+    function close() {
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('pw-modal-open');
+    }
+
+    function open() {
+      if (target && !built && typeof qrcode === 'function') {
+        var url = target.getAttribute('data-url') || '';
+        try {
+          var qr = qrcode(0, 'M');
+          qr.addData(url);
+          qr.make();
+          target.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+          built = true;
+        } catch (e) {
+          // Leave the plain-URL fallback that the server rendered.
+        }
+      }
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('pw-modal-open');
+      var x = modal.querySelector('.pw-modal-x');
+      if (x) x.focus();
+    }
+
+    btn.addEventListener('click', open);
+
+    var closers = modal.querySelectorAll('[data-share-close]');
+    for (var c = 0; c < closers.length; c++) closers[c].addEventListener('click', close);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modal.classList.contains('is-open')) close();
+    });
+
+    var copy = document.getElementById('pw-share-copy');
+    if (copy && urlEl) {
+      copy.addEventListener('click', function () {
+        var text = urlEl.textContent.trim();
+        function done() {
+          copy.textContent = 'Copied';
+          setTimeout(function () { copy.textContent = 'Copy'; }, 1500);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () {});
+        } else {
+          var range = document.createRange();
+          range.selectNodeContents(urlEl);
+          var sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+          done();
+        }
+      });
     }
   })();
 </script>

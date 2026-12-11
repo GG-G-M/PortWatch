@@ -72,6 +72,31 @@ def _site_context():
     }
 
 
+def _share_context():
+    """The address a phone should open, for the topbar Share / QR dialog.
+
+    Built from the machine's own LAN address rather than the browser's host, so
+    the QR still points somewhere reachable when the admin is looking at
+    127.0.0.1. ``lan`` is False when the server is bound to localhost only -
+    the honest answer to "why can't my phone reach it".
+    """
+    net = _network_context() or {}
+    ip = (net.get("ip") or "").strip()
+    try:
+        port = int(request.environ.get("SERVER_PORT") or Config.BIND_PORT)
+    except (TypeError, ValueError):
+        port = Config.BIND_PORT
+    host = (Config.BIND_HOST or "").strip().lower()
+    # A phone can only reach a real local address. A loopback or missing
+    # address would encode a code that goes nowhere, so treat it as not
+    # shareable even when the socket is bound to 0.0.0.0.
+    reachable = bool(ip) and not ip.startswith("127.") and ip != "::1"
+    lan = reachable and host not in ("", "127.0.0.1", "localhost", "::1")
+    tail = "" if port == 80 else f":{port}"
+    return {"ip": ip, "port": port,
+            "url": f"http://{ip}{tail}" if reachable else "", "lan": lan}
+
+
 def _start_scheduler(app):
     global _SCHEDULER_STARTED
     if _SCHEDULER_STARTED or _testing():
@@ -202,7 +227,8 @@ def create_app(config_class=Config):
 
     @app.context_processor
     def inject_globals():
-        return {"network": _network_context(), "site": _site_context()}
+        return {"network": _network_context(), "site": _site_context(),
+                "share": _share_context()}
 
     # ------------------------------------------------------------------
     # Forced password change. A user flagged must_change_password can only

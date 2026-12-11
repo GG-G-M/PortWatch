@@ -325,3 +325,43 @@ def test_device_edit_is_administrator_only():
         "hostname": "changed", "csrf_token": "known"})
     assert resp.status_code == 403
     assert db.get_device_by_ip("172.31.88.7")["hostname"] == "keep"
+
+
+# --------------------------------------------------------------------------
+# Share / QR dialog (topbar)
+# --------------------------------------------------------------------------
+def test_share_dialog_renders_with_the_lan_url(monkeypatch):
+    from config import Config
+    monkeypatch.setattr(Config, "BIND_HOST", "0.0.0.0", raising=False)
+    app = create_app()
+    app.config["TESTING"] = True
+
+    html = _admin_client(app).get("/devices").get_data(as_text=True)
+
+    assert 'id="pw-share-btn"' in html
+    assert 'id="pw-share-modal"' in html
+    assert 'id="pw-qr-target"' in html
+    assert 'data-url="http://' in html          # the QR encodes the LAN URL
+    assert "js/qrcode.js" in html               # the offline encoder is loaded
+    assert "LAN access is off" not in html
+
+
+def test_share_dialog_explains_when_lan_is_off(monkeypatch):
+    from config import Config
+    monkeypatch.setattr(Config, "BIND_HOST", "127.0.0.1", raising=False)
+    app = create_app()
+    app.config["TESTING"] = True
+
+    html = _admin_client(app).get("/devices").get_data(as_text=True)
+
+    assert 'id="pw-share-modal"' in html
+    assert "LAN access is off" in html
+    assert 'id="pw-qr-target"' not in html       # no QR when nothing can reach it
+
+
+def test_qrcode_asset_is_served():
+    app = create_app()
+    app.config["TESTING"] = True
+    resp = app.test_client().get("/static/js/qrcode.js")
+    assert resp.status_code == 200
+    assert b"createSvgTag" in resp.data

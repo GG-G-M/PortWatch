@@ -20,7 +20,7 @@ It keeps a visible console on purpose: the profile it chose and the address it
 printed are how you know what you are looking at. Ctrl+C stops it.
 
 Configuration is by environment variable, as before:
-    BIND_HOST=0.0.0.0          expose to the LAN (default 127.0.0.1)
+    BIND_HOST=127.0.0.1         keep it local-only (default is 0.0.0.0, i.e. the LAN)
     BIND_PORT=5091             the port to listen on (default 5091)
     PORTWATCH_DATA_DIR=<dir>   force a profile folder instead of detecting one
     PORTWATCH_NO_BROWSER=1     do not open the browser
@@ -206,6 +206,14 @@ def main(argv=None) -> int:
     # the database path when the module loads.
     os.environ["PORTWATCH_DATA_DIR"] = site_dir
 
+    # Bind to the LAN by default, so the topbar Share / QR sheet works the
+    # moment the .exe is double-clicked: a phone on the same Wi-Fi can open the
+    # printed address or scan the code with no extra setup. Set BIND_HOST=
+    # 127.0.0.1 before launching to keep it local-only. This runs *before*
+    # `config` is imported so Config.BIND_HOST - which the Share sheet reads to
+    # decide whether a phone can reach it - agrees with the socket we bind.
+    os.environ.setdefault("BIND_HOST", "0.0.0.0")
+
     from config import Config
     os.makedirs(Config.INSTANCE_DIR, exist_ok=True)
 
@@ -252,10 +260,13 @@ def main(argv=None) -> int:
                 print("[PortWatch] The name works on iPhone, iPad, Mac and Windows. "
                       "Some Android browsers cannot use it - use the IP above there.")
             print("[PortWatch] Open one of those addresses on a phone or another PC on this network.")
+            print("[PortWatch] Anyone on this Wi-Fi can reach it - change the admin password "
+                  "(default admin / admin123).")
         else:
             print("[PortWatch] Network access: (no IPv4 address detected)")
     else:
-        print("[PortWatch] LAN access is off. Set BIND_HOST=0.0.0.0 to allow it.")
+        print("[PortWatch] LAN access is off (BIND_HOST is localhost only).")
+        print("[PortWatch] Set BIND_HOST=0.0.0.0 before launching to let phones on this network in.")
     print("[PortWatch] Press Ctrl+C to stop")
     print()
 
